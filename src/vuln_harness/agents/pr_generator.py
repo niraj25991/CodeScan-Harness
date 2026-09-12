@@ -16,12 +16,20 @@ fix summary — write from that; you have no tools and cannot read the repo.
 
 Title: concise, starts with "fix:" or "security:", names the vuln class.
 
-Body (markdown): a "## Vulnerability" section describing the issue and its \
-impact (from the validator's exploit_scenario), a "## Fix" section \
-describing the change (from the fix summary/notes), and a short "## \
-Validation" section noting this was found and confirmed by an automated \
-security review pipeline and should still get human review before merge. \
-Do not overstate certainty; this is a machine-generated PR.
+Body (markdown), in this order:
+- "## Vulnerability" — the issue and its impact, from the validator's \
+  exploit_scenario.
+- "## Fix" — the change, from the fix summary/notes.
+- "## Security self-review" — the fix agent's own check (from \
+  security_self_review) that this fix doesn't introduce a new issue while \
+  closing the old one. Include it verbatim-ish; don't soften or drop it.
+- "## Validation" — this was found, independently confirmed against the \
+  real code, and remediated by an automated pipeline; a human reviewer \
+  should still verify the fix before approving, particularly the security \
+  self-review's claim.
+
+Do not overstate certainty; this is a machine-generated PR going through \
+your team's normal review process, not a pre-approved change.
 """
 
 

@@ -247,3 +247,49 @@ def test_reconstructs_finished_scan_after_server_restart(monkeypatch, repo):
             raw = "".join(stream.iter_text())
         events = _parse_sse(raw)
         assert events[-1]["type"] == "run_finished"
+
+
+def test_cancel_scan_stops_a_running_scan(monkeypatch, repo):
+    import asyncio
+    import time as time_mod
+
+    stall = asyncio.Event()
+
+    async def fake_recon(*a, **kw):
+        await stall.wait()  # never set -- only cancellation ends this
+        raise AssertionError("recon should have been cancelled before returning")
+
+    monkeypatch.setattr(orchestrator, "run_recon", fake_recon)
+
+    from fastapi.testclient import TestClient
+    with TestClient(create_app()) as client:
+        client.post("/api/auth/setup", json={"username": "admin", "password": "hunter2hunter"})
+        project = client.post("/api/projects", json={"name": "svc", "repo_path": str(repo)}).json()
+        scan_id = client.post(f"/api/projects/{project['id']}/scan", json={}).json()["scan_id"]
+
+        for _ in range(50):
+            if client.get(f"/api/scans/{scan_id}").json()["status"] == "running":
+                break
+            time_mod.sleep(0.02)
+
+        assert client.post(f"/api/scans/{scan_id}/cancel").status_code == 200
+
+        status = None
+        for _ in range(100):
+            status = client.get(f"/api/scans/{scan_id}").json()["status"]
+            if status != "running":
+                break
+            time_mod.sleep(0.02)
+        assert status == "cancelled"
+
+        with client.stream("GET", f"/api/scans/{scan_id}/events") as stream:
+            raw = "".join(stream.iter_text())
+        assert _parse_sse(raw)[-1]["type"] == "run_cancelled"
+
+        # Already terminal -- a second cancel is rejected, not silently accepted.
+        assert client.post(f"/api/scans/{scan_id}/cancel").status_code == 409
+
+
+def test_cancel_unknown_scan_returns_404(repo):
+    client = _signed_up_client()
+    assert client.post("/api/scans/does-not-exist/cancel").status_code == 404

@@ -214,6 +214,13 @@ class Fix(BaseModel):
     files_changed: list[str]
     remediation_notes: str = Field(description="What was changed and why it closes the hole")
     risk_of_regression: str = ""
+    security_self_review: str = Field(
+        default="",
+        description="Explicit check that this fix doesn't trade the original vulnerability for a new "
+        "one (e.g. a new injection sink, a disabled/weakened check, a hardcoded secret, an overly broad "
+        "exception handler swallowing a security-relevant error). Empty/vague means the check wasn't "
+        "actually done.",
+    )
 
 
 class HypothesesResult(BaseModel):

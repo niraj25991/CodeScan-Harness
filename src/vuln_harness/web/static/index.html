@@ -133,6 +133,7 @@ table.data-table tbody tr:hover{background:var(--card-hover)}
 .badge-status-running{background:rgba(76,141,255,.14); color:var(--status-running)}
 .badge-status-finished{background:var(--accent-bg); color:var(--accent)}
 .badge-status-failed{background:rgba(245,69,92,.14); color:var(--sev-critical)}
+.badge-status-cancelled{background:rgba(141,155,184,.16); color:var(--text-muted)}
 .badge-sev, .badge-verdict{font-size:10.5px; font-weight:700; padding:2px 7px; border-radius:100px; text-transform:uppercase; letter-spacing:.02em; white-space:nowrap; display:inline-flex; align-items:center; gap:4px}
 .badge-sev::before, .badge-verdict::before{content:''; width:6px; height:6px; border-radius:50%; display:inline-block}
 .sev-critical{color:var(--sev-critical); background:rgba(245,69,92,.12)} .sev-critical::before{background:var(--sev-critical)}
@@ -605,8 +606,8 @@ async function renderProjectDetail(content, projectId){
   profileSelect.addEventListener('change', updatePreview); updatePreview();
 
   const autoPrRow = el('div','checkbox-row');
-  const autoPrCheckbox = document.createElement('input'); autoPrCheckbox.type = 'checkbox'; autoPrCheckbox.id = 'autoPr';
-  const autoPrLabel = el('label', null, '--auto-pr (push branches, open real PRs)'); autoPrLabel.htmlFor = 'autoPr';
+  const autoPrCheckbox = document.createElement('input'); autoPrCheckbox.type = 'checkbox'; autoPrCheckbox.id = 'autoPr'; autoPrCheckbox.checked = true;
+  const autoPrLabel = el('label', null, 'Open a real PR for each confirmed fix (uncheck for a local dry-run only)'); autoPrLabel.htmlFor = 'autoPr';
   autoPrRow.appendChild(autoPrCheckbox); autoPrRow.appendChild(autoPrLabel);
 
   const err = el('div','error-msg'); err.style.display = 'none';
@@ -697,7 +698,7 @@ async function renderScansList(content){
   const filterBar = el('div','filter-bar');
   const state = { status: 'all' };
   const tableWrap = el('div');
-  ['all','running','finished','failed'].forEach(s => {
+  ['all','running','finished','failed','cancelled'].forEach(s => {
     const chip = el('div', s === 'all' ? 'chip-filter active' : 'chip-filter', s);
     chip.addEventListener('click', () => {
       filterBar.querySelectorAll('.chip-filter').forEach(c => c.classList.remove('active'));
@@ -787,10 +788,40 @@ function setConn(live, label){
 }
 function stageOrder(){ return run.mode === 'scan' ? STAGE_ORDER_SCAN : STAGE_ORDER_TRIAGE; }
 
+async function terminateScan(scanId, button){
+  if (!confirm('Terminate this scan? Any in-progress task stops where it is; confirmed fixes already committed are left as-is.')) return;
+  button.disabled = true;
+  button.textContent = 'Terminating…';
+  try {
+    await apiJson(`/api/scans/${scanId}/cancel`, { method: 'POST' });
+  } catch (ex) {
+    button.disabled = false;
+    button.textContent = 'Terminate scan';
+    alert(`Could not terminate: ${ex.message}`);
+  }
+}
+
+function hideTerminateButton(){
+  const btn = $('#terminateBtn');
+  if (btn) btn.remove();
+}
+
+function updateTokensLabel(usage){
+  const label = $('#tokensLabel');
+  if (!label) return;
+  const total = usage.total_input_tokens + usage.total_output_tokens;
+  label.textContent = `${total.toLocaleString()} tokens · $${usage.total_cost_usd.toFixed(4)}`;
+}
+
 function renderPipelineSkeleton(content, snapshot){
   const header = el('div','run-header');
-  const ph = pageHeader(`${run.mode} · ${snapshot.project_name}`, run.repo);
-  ph.appendChild((() => { const c = el('span'); c.id='connWrap'; c.innerHTML = '<span class="conn-dot" id="connDot"></span><span class="conn-label" id="connLabel">connecting</span><span class="conn-label" id="etaLabel"></span>'; return c; })());
+  let actions = null;
+  if (snapshot.status === 'running'){
+    actions = el('button','btn-secondary','Terminate scan'); actions.id = 'terminateBtn';
+    actions.addEventListener('click', () => terminateScan(run.id, actions));
+  }
+  const ph = pageHeader(`${run.mode} · ${snapshot.project_name}`, run.repo, actions);
+  ph.appendChild((() => { const c = el('span'); c.id='connWrap'; c.innerHTML = '<span class="conn-dot" id="connDot"></span><span class="conn-label" id="connLabel">connecting</span><span class="conn-label" id="etaLabel"></span><span class="conn-label" id="tokensLabel"></span>'; return c; })());
   content.appendChild(ph);
 
   const pipeline = el('div','pipeline'); pipeline.id = 'pipeline';
@@ -850,7 +881,8 @@ function describeAgentSuccess(evt){
     case 'remediation': {
       const fixLine = s.fix ? `${s.fix.summary} (files: ${s.fix.files_changed.join(', ')})` : 'no fix recorded';
       const prLine = s.pr ? `PR: ${s.pr}` : (s.reason ? `PR skipped: ${s.reason}` : '');
-      return '  ' + [fixLine, prLine].filter(Boolean).join(' — ');
+      const reviewLine = s.fix && s.fix.security_self_review ? `\n  security self-review: ${truncate(s.fix.security_self_review, 200)}` : '';
+      return '  ' + [fixLine, prLine].filter(Boolean).join(' — ') + reviewLine;
     }
     case 'pr_draft':
       return `  drafted "${s.title}"`;
@@ -960,11 +992,16 @@ function handleEvent(evt){
       );
       break;
     }
+    case 'usage_update': {
+      updateTokensLabel(evt);
+      break;
+    }
     case 'run_finished': {
       run.status = 'finished';
       setConn(false, 'finished');
       if (etaTimer) { clearInterval(etaTimer); etaTimer = null; }
       updateEta();
+      hideTerminateButton();
       renderResults(evt);
       break;
     }
@@ -973,7 +1010,17 @@ function handleEvent(evt){
       setConn(false, 'failed');
       if (etaTimer) { clearInterval(etaTimer); etaTimer = null; }
       updateEta();
+      hideTerminateButton();
       logLine(`✗ run failed: ${evt.message}`, 'error');
+      break;
+    }
+    case 'run_cancelled': {
+      run.status = 'cancelled';
+      setConn(false, 'cancelled');
+      if (etaTimer) { clearInterval(etaTimer); etaTimer = null; }
+      updateEta();
+      hideTerminateButton();
+      logLine(`■ scan terminated: ${evt.message}`, 'error');
       break;
     }
   }
@@ -998,9 +1045,11 @@ function renderResults(evt){
   const fpRate = fpDenom ? `${Math.round(1000*rejected.length/fpDenom)/10}%` : 'n/a';
   const prsOpened = findings.filter(f => f.pr && f.pr.pr_url).length;
 
+  const totalTokens = (evt.usage.total_input_tokens || 0) + (evt.usage.total_output_tokens || 0);
   const kpis = [
     ['Findings', findings.length], ['Confirmed', confirmed.length], ['Rejected', rejected.length], ['FP rate', fpRate],
     ['Coverage', evt.coverage.file_coverage_pct !== undefined ? `${evt.coverage.file_coverage_pct}%` : '—'],
+    ['Tokens', totalTokens ? totalTokens.toLocaleString() : '—'],
     ['Cost', evt.usage.total_cost_usd !== undefined ? `$${evt.usage.total_cost_usd.toFixed(4)}` : '—'],
     ['PRs opened', prsOpened],
   ];
@@ -1134,6 +1183,10 @@ function openDrawer(h, v, fix, pr){
   if (fix){
     drawer.appendChild(el('h4', null, 'Fix applied'));
     drawer.appendChild(el('div','callout', `${fix.summary} (files: ${fix.files_changed.join(', ')})`));
+    if (fix.security_self_review){
+      drawer.appendChild(el('h4', null, 'Security self-review'));
+      drawer.appendChild(el('div','callout safe', fix.security_self_review));
+    }
   }
   if (pr){
     drawer.appendChild(el('h4', null, 'Pull request'));

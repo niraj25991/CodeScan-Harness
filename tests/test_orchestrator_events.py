@@ -19,7 +19,10 @@ CONFIRMED = ValidationResult(
     hypothesis_id="h-1", verdict=Verdict.confirmed, reachable=True, exploitable=True,
     severity=Severity.high, evidence="e",
 )
-FIX = Fix(hypothesis_id="h-1", summary="s", files_changed=["app.py"], remediation_notes="n")
+FIX = Fix(
+    hypothesis_id="h-1", summary="s", files_changed=["app.py"], remediation_notes="n",
+    security_self_review="checked for new injection sinks: none found",
+)
 PR_DRAFT = PRDraft(title="fix: sqli", body="body")
 
 
@@ -84,7 +87,10 @@ async def test_run_pipeline_emits_ordered_events(monkeypatch, tmp_path):
     remediation_agent_events = [e for e in events if e.get("stage") == "remediation" and e["type"] == "agent_finished"]
     assert len(remediation_agent_events) == 1
     assert remediation_agent_events[0]["status"] == "ok"
-    assert remediation_agent_events[0]["summary"]["fix"] == {"summary": "s", "files_changed": ["app.py"]}
+    assert remediation_agent_events[0]["summary"]["fix"] == {
+        "summary": "s", "files_changed": ["app.py"],
+        "security_self_review": "checked for new injection sinks: none found",
+    }
 
     # pr_draft gets its own visible agent lifecycle, not just a silent internal call.
     pr_draft_events = [e for e in events if e.get("stage") == "pr_draft"]
@@ -105,6 +111,16 @@ async def test_run_pipeline_emits_ordered_events(monkeypatch, tmp_path):
 
     validation_stage_started = next(e for e in events if e["type"] == "stage_started" and e["stage"] == "validation")
     assert validation_stage_started["concurrency"] == config.validator_concurrency
+
+    # Every agent_finished is immediately followed by a running-total usage_update.
+    agent_finished_count = types.count("agent_finished")
+    usage_update_events = [e for e in events if e["type"] == "usage_update"]
+    assert len(usage_update_events) == agent_finished_count
+    for key in ("total_input_tokens", "total_output_tokens", "total_cost_usd", "calls"):
+        assert key in usage_update_events[0]
+    for i, e in enumerate(events):
+        if e["type"] == "agent_finished":
+            assert events[i + 1]["type"] == "usage_update"
 
 
 async def test_on_event_failure_does_not_swallow_agent_error(monkeypatch, tmp_path):

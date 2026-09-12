@@ -139,12 +139,15 @@ validate. The live log shows the actual output of every task as it
 completes — which entry points recon found, which hypotheses each one
 produced, each validator's evidence/exploit reasoning, each fix's summary
 and the resulting PR — not just "started"/"finished" markers, plus an
-elapsed-time clock and a best-effort "~Ns left in <stage>" estimate (derived
-from the durations of tasks in that stage that already finished, so it has
-nothing to go on for the very first one). The page then becomes the results
-view once the run finishes: KPI summary, cost by stage, a sortable/
-filterable findings table, and a detail drawer per finding. Revisiting a
-finished scan's page later (even after a server restart) shows the same
+elapsed-time clock, a running token/cost counter that ticks up after every
+task (not just at the end), and a best-effort "~Ns left in <stage>" estimate
+(derived from the durations of tasks in that stage that already finished,
+so it has nothing to go on for the very first one). A "Terminate scan"
+button on this page cancels the run immediately if you need to stop it. The
+page then becomes the results view once the run finishes: KPI summary
+(including total tokens), cost by stage, a sortable/filterable findings
+table, and a detail drawer per finding. Revisiting a finished scan's page
+later (even after a server restart) shows the same
 results, reconstructed from the same JSON files the CLI itself writes.
 
 ### Persistence & auth
@@ -215,9 +218,13 @@ Output for a run lands in `<repo>/.vuln-harness/runs/<timestamp>/`:
 
 ## Safety notes
 
-- **Dry-run by default.** `--auto-pr` is required to push anything or open a
-  PR. Everything else happens in local git worktrees you can inspect and
-  discard.
+- **Dry-run by default on the CLI; opens a real PR by default on the web
+  app.** `vuln-harness scan` requires `--auto-pr` to push anything. The web
+  app's "New scan" form starts with that box checked instead — the whole
+  point there is: harness finds + fixes + opens a PR, your team reviews and
+  approves it through your normal process. Uncheck it for a local
+  dry-run — either way, everything not pushed happens in a local git
+  worktree you can inspect and discard.
 - **Read-only agents by default.** Recon, Hypothesis, and Validator only get
   `Read`/`Grep`/`Glob` — they cannot modify your code. Only the Remediation
   stage gets `Edit`/`Write`/`Bash`, and only inside its own disposable git
@@ -226,6 +233,13 @@ Output for a run lands in `<repo>/.vuln-harness/runs/<timestamp>/`:
   Claude Agent SDK's OS-level sandbox (filesystem/network isolation), since
   it's the one stage that both writes files and can run shell commands (e.g.
   to run the target repo's existing test suite after a fix).
+- **The fix is instructed not to trade one vulnerability for another.** The
+  remediation prompt explicitly checks for new-sink, disabled-check,
+  hardcoded-secret, and broken-auth patterns before it's done, and must
+  report a concrete `security_self_review` (what it actually checked, not a
+  generic "looks safe") — shown in the PR body and the findings drawer. This
+  is prompting discipline, not a formal guarantee — the PR still needs a
+  human reviewer, same as any other change.
 - **PR mechanics are plain code, not an agent.** Branching, committing,
   pushing, and calling `gh pr create` are deterministic Python — no agent is
   ever handed raw `git push`/`gh` access. Only the PR title/body text is
@@ -234,6 +248,12 @@ Output for a run lands in `<repo>/.vuln-harness/runs/<timestamp>/`:
   re-reads and re-traces the code path itself (not just the hypothesis
   agent's claim) but does not spin up the target app or run a real exploit.
   Treat "confirmed" as high-confidence, human-review-required — not proof.
+- **A running scan can be terminated.** "Terminate scan" on the web app's
+  scan page cancels the underlying task immediately. Whatever task was
+  in-flight stops where it is; any fix already committed to its worktree
+  stays there (nothing gets pushed unless that stage already reached the
+  push). The CLI doesn't have an equivalent yet — Ctrl+C stops the process,
+  but not as cleanly.
 
 ## Project layout
 

@@ -30,6 +30,29 @@ async def _noop_event(_event: dict[str, Any]) -> None:
     pass
 
 
+def _with_usage_updates(state: RunState, on_event: EventCallback) -> EventCallback:
+    """Wraps on_event so every agent_finished is immediately followed by a
+    usage_update carrying the running token/cost total -- computed fresh
+    from state.usages each time, so it's always exactly what report.md and
+    the CLI's own final table would show, not a separately-tracked copy that
+    could drift out of sync."""
+
+    async def wrapped(event: dict[str, Any]) -> None:
+        await on_event(event)
+        if event.get("type") == "agent_finished":
+            total_code_lines = state.code_metrics.total_code_lines if state.code_metrics else 0
+            usage = usage_mod.summarize(state.usages, total_code_lines)
+            await on_event({
+                "type": "usage_update",
+                "total_input_tokens": usage.total_input_tokens,
+                "total_output_tokens": usage.total_output_tokens,
+                "total_cost_usd": usage.total_cost_usd,
+                "calls": usage.calls,
+            })
+
+    return wrapped
+
+
 async def run_pipeline(config: RunConfig, on_event: EventCallback = _noop_event) -> RunState:
     """Full pipeline: our own recon -> hypothesis -> validate -> remediate -> PR.
 
@@ -38,6 +61,7 @@ async def run_pipeline(config: RunConfig, on_event: EventCallback = _noop_event)
     is unaffected by whether anything is listening.
     """
     state = RunState(config.run_dir())
+    on_event = _with_usage_updates(state, on_event)
     await on_event({"type": "run_started", "mode": "scan", "repo": str(config.repo_path), "run_id": config.run_id})
     _print_model_plan(config)
     await _do_code_metrics(config, state, on_event)
@@ -150,6 +174,7 @@ async def run_triage(
     critical/high, to focus a large import instead of validating everything.
     """
     state = RunState(config.run_dir())
+    on_event = _with_usage_updates(state, on_event)
     await on_event({"type": "run_started", "mode": "triage", "repo": str(config.repo_path), "run_id": config.run_id})
     _print_model_plan(config)
     await _do_code_metrics(config, state, on_event)
@@ -230,7 +255,11 @@ async def _run_validation(
 
 
 def _fix_summary(fix) -> dict[str, Any]:
-    return {"summary": fix.summary, "files_changed": fix.files_changed}
+    return {
+        "summary": fix.summary,
+        "files_changed": fix.files_changed,
+        "security_self_review": fix.security_self_review,
+    }
 
 
 def _print_model_plan(config: RunConfig) -> None:

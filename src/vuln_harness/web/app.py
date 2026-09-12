@@ -45,10 +45,11 @@ class ScanRecord:
     mode: Literal["scan", "triage"]
     repo: str
     project_id: int
-    status: Literal["running", "finished", "failed"] = "running"
+    status: Literal["running", "finished", "failed", "cancelled"] = "running"
     events: list[dict[str, Any]] = field(default_factory=list)
     subscribers: list[asyncio.Queue] = field(default_factory=list)
     started_at: float = field(default_factory=time.time)
+    task: asyncio.Task | None = None
 
     async def emit(self, event: dict[str, Any]) -> None:
         self.events.append(event)
@@ -142,6 +143,9 @@ async def _drive(record: ScanRecord, coro) -> None:
     try:
         await coro
         record.status = "finished"
+    except asyncio.CancelledError:
+        record.status = "cancelled"
+        await record.emit({"type": "run_cancelled", "message": "cancelled by user"})
     except Exception as exc:
         record.status = "failed"
         if not record.events or record.events[-1].get("type") != "run_failed":
@@ -304,7 +308,7 @@ def create_app() -> FastAPI:
             run_id=scan_id,
             **req.to_config_kwargs(),
         )
-        asyncio.create_task(_drive(record, run_pipeline(config, on_event=record.emit)))
+        record.task = asyncio.create_task(_drive(record, run_pipeline(config, on_event=record.emit)))
         return {"scan_id": scan_id}
 
     @api.post("/projects/{project_id}/triage")
@@ -330,7 +334,7 @@ def create_app() -> FastAPI:
             run_id=scan_id,
             **req.to_config_kwargs(),
         )
-        asyncio.create_task(
+        record.task = asyncio.create_task(
             _drive(record, run_triage(config, report_path, tool_name=req.tool, severity_filter=severity_filter, on_event=record.emit))
         )
         return {"scan_id": scan_id}
@@ -339,6 +343,21 @@ def create_app() -> FastAPI:
     def list_scans() -> list[dict[str, Any]]:
         with db.connect() as conn:
             return db.list_scans(conn)
+
+    @api.post("/scans/{scan_id}/cancel")
+    async def cancel_scan(scan_id: str) -> dict[str, Any]:
+        record = RUNS.get(scan_id)
+        if record is None:
+            with db.connect() as conn:
+                scan = db.get_scan(conn, scan_id)
+            if scan is None:
+                raise HTTPException(404, "unknown scan_id")
+            raise HTTPException(409, "this scan isn't running in this server process (nothing to cancel)")
+        if record.status != "running":
+            raise HTTPException(409, f"scan is already {record.status}")
+        if record.task is not None:
+            record.task.cancel()
+        return {"scan_id": scan_id, "status": "cancelling"}
 
     @api.get("/scans/{scan_id}")
     def get_scan(scan_id: str) -> dict[str, Any]:
@@ -349,7 +368,12 @@ def create_app() -> FastAPI:
         record = RUNS.get(scan_id)
         if record is not None:
             return {**scan, "events": record.events}
-        events = [_reconstruct_run_finished(scan)] if scan["status"] == "finished" else []
+        if scan["status"] == "finished":
+            events = [_reconstruct_run_finished(scan)]
+        elif scan["status"] == "cancelled":
+            events = [{"type": "run_cancelled", "message": "cancelled by user"}]
+        else:
+            events = []
         return {**scan, "events": events}
 
     @api.get("/scans/{scan_id}/events")
@@ -369,6 +393,8 @@ def create_app() -> FastAPI:
                     yield _sse(_reconstruct_run_finished(scan))
                 elif scan["status"] == "failed":
                     yield _sse({"type": "run_failed", "message": "scan failed (details not available after restart)"})
+                elif scan["status"] == "cancelled":
+                    yield _sse({"type": "run_cancelled", "message": "cancelled by user"})
                 return
             for event in list(record.events):
                 yield _sse(event)
@@ -379,7 +405,7 @@ def create_app() -> FastAPI:
                 while True:
                     event = await q.get()
                     yield _sse(event)
-                    if event.get("type") in ("run_finished", "run_failed"):
+                    if event.get("type") in ("run_finished", "run_failed", "run_cancelled"):
                         return
             finally:
                 record.unsubscribe(q)
