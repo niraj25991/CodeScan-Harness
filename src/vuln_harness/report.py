@@ -53,10 +53,11 @@ def _write_coverage(lines: list[str], state: RunState) -> None:
         lines.append("_Not computed._")
         lines.append("")
         return
-    lines.append(
-        f"- Entry points analyzed: {cov.entry_points_analyzed}/{cov.entry_points_total}"
-        + (f" ({cov.entry_points_failed} failed)" if cov.entry_points_failed else "")
-    )
+    if state.recon is not None:
+        lines.append(
+            f"- Entry points analyzed: {cov.entry_points_analyzed}/{cov.entry_points_total}"
+            + (f" ({cov.entry_points_failed} failed)" if cov.entry_points_failed else "")
+        )
     lines.append(
         f"- Source files read by an agent at some point in the run: "
         f"{cov.files_touched}/{cov.files_total} ({cov.file_coverage_pct}%)"
@@ -129,19 +130,23 @@ def write_report(state: RunState, config: RunConfig) -> None:
 
     lines.append(f"## Findings ({len(state.hypotheses)})")
     lines.append("")
-    lines.append("| ID | Title | Class | Severity | Reachable | Exploitable | Verdict | PR |")
-    lines.append("|---|---|---|---|---|---|---|---|")
+    lines.append("| ID | Title | Class | Source | Severity | Reachable | Exploitable | Verdict | PR |")
+    lines.append("|---|---|---|---|---|---|---|---|---|")
     for h in state.hypotheses:
         v = state.validations.get(h.id)
         pr = state.prs.get(h.id)
         pr_cell = pr.pr_url if pr and pr.pr_url else "—"
+        source_cell = (h.external_tool or "imported") if h.source == "imported" else "harness"
         if v:
             row = (
-                f"| {h.id} | {h.title} | {h.vuln_class} | {v.severity.value} | "
+                f"| {h.id} | {h.title} | {h.vuln_class} | {source_cell} | {v.severity.value} | "
                 f"{_badge(v.reachable)} | {_badge(v.exploitable)} | {v.verdict.value} | {pr_cell} |"
             )
         else:
-            row = f"| {h.id} | {h.title} | {h.vuln_class} | {h.severity.value} | — | — | not validated | {pr_cell} |"
+            row = (
+                f"| {h.id} | {h.title} | {h.vuln_class} | {source_cell} | {h.severity.value} | "
+                f"— | — | not validated | {pr_cell} |"
+            )
         lines.append(row)
     lines.append("")
 
@@ -151,7 +156,17 @@ def write_report(state: RunState, config: RunConfig) -> None:
         lines.append(f"### {h.id} — {h.title} [{verdict}]")
         lines.append(f"- Class: {h.vuln_class}")
         lines.append(f"- Cited location: {_location(h.file, h.line_start)}")
-        lines.append(f"- Hypothesis severity: {h.severity.value}")
+        if h.source == "imported":
+            lines.append(
+                f"- Imported from: {h.external_tool or 'unknown tool'}"
+                + (f" (rule `{h.external_rule_id}`)" if h.external_rule_id else "")
+            )
+            our_severity = v.severity.value if v else h.severity.value
+            tool_sev = h.external_severity.value if h.external_severity else "unknown"
+            agreement = " (agree)" if v and h.external_severity == v.severity else " (disagree)" if v else ""
+            lines.append(f"- Severity — tool: {tool_sev}, ours: {our_severity}{agreement}")
+        else:
+            lines.append(f"- Hypothesis severity: {h.severity.value}")
         if v:
             lines.append(f"- Reachable: {_badge(v.reachable)} · Exploitable: {_badge(v.exploitable)}")
             lines.append(f"- Validator severity: {v.severity.value}")
@@ -199,5 +214,28 @@ def write_report(state: RunState, config: RunConfig) -> None:
         lines.append(f"- {len(inconclusive)} needs more info (excluded from the rates below)")
     lines.append(f"- False positive rate (rejected / (confirmed + rejected)): {fp_rate}")
     lines.append(f"- {len(opened_prs)} PR(s) opened")
+
+    imported = [h for h in state.hypotheses if h.source == "imported"]
+    if imported:
+        lines.append("")
+        lines.append("### Imported findings, by source tool")
+        by_tool: dict[str, list] = {}
+        for h in imported:
+            by_tool.setdefault(h.external_tool or "unknown tool", []).append(h)
+        for tool, findings in by_tool.items():
+            tool_confirmed = [h for h in findings if h in confirmed]
+            tool_rejected = [h for h in findings if h in rejected]
+            tool_denom = len(tool_confirmed) + len(tool_rejected)
+            tool_fp_rate = f"{round(100 * len(tool_rejected) / tool_denom, 1)}%" if tool_denom else "n/a"
+            disagreements = sum(
+                1 for h in findings
+                if state.validations.get(h.id) and h.external_severity
+                and state.validations[h.id].severity != h.external_severity
+            )
+            lines.append(
+                f"- **{tool}**: {len(findings)} imported, {len(tool_confirmed)} confirmed true positive, "
+                f"{len(tool_rejected)} rejected as false positive ({tool_fp_rate} FP rate per our validation), "
+                f"{disagreements} severity disagreement(s)"
+            )
 
     (state.run_dir / "report.md").write_text("\n".join(lines))

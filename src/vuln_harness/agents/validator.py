@@ -33,6 +33,17 @@ If you reject, still populate `path` up to the point where the chain \
 breaks (e.g. the exact line that sanitizes/parameterizes the input) so a \
 human can see why.
 
+If the hypothesis has a non-empty `candidate_path` (this happens when \
+`source` is "imported" — the finding came from an external tool like a \
+SAST scanner, not our own recon), that path is a specific claim to check, \
+not something to trust: read each cited file/line yourself and confirm or \
+correct it. Using it to focus where you look is fine and expected — it \
+saves you from open-ended exploration — but your own `path`, `reachable`, \
+and `exploitable` must reflect what you actually verified in the code, not \
+the external tool's claim. External tools are frequently wrong in both \
+directions (false positives from missed sanitization, false negatives from \
+missed reachability) — that's the entire point of this stage.
+
 Verdicts:
 - "confirmed": reachable AND exploitable. Include exploit_scenario — \
   realistic attacker steps and impact — and remediation_guidance: the \

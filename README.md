@@ -47,18 +47,56 @@ gh auth status      # run `gh auth login` if not authenticated
 # Dry run (default): finds + validates + fixes vulnerabilities, commits each
 # fix to its own local branch/worktree under <repo>/.vuln-harness/, but
 # pushes nothing and opens no PRs. Inspect the diffs before trusting them.
-uv run vuln-harness /path/to/target-repo
+uv run vuln-harness scan /path/to/target-repo
 
 # Once you trust it: push branches and open real PRs for confirmed fixes.
-uv run vuln-harness /path/to/target-repo --auto-pr
+uv run vuln-harness scan /path/to/target-repo --auto-pr
 
 # Tune what gets escalated to a PR
-uv run vuln-harness /path/to/target-repo \
+uv run vuln-harness scan /path/to/target-repo \
   --severity-threshold high \
   --max-hypotheses-per-entry-point 5 \
   --concurrency 8 \
   --base-branch main
 ```
+
+## Triage findings from an external SAST tool
+
+`triage` validates and risk-rates findings an external tool already found —
+Checkmarx, Semgrep, CodeQL, Snyk Code, or anything else that can export a
+SARIF report — instead of running our own recon/hypothesis stages. The
+report already supplies the source and sink; we just re-verify each one
+against the real code and risk-rate it independently. It's the same
+Validator agent as `scan`, just fed an imported finding instead of one we
+generated ourselves — and it never remediates or opens a PR, by design.
+
+```bash
+uv run vuln-harness triage /path/to/target-repo checkmarx-report.sarif
+```
+
+For each finding, this re-derives `reachable`/`exploitable` from the actual
+code (not the tool's claim), assigns its own severity, and reports both
+side by side — the disagreements are often the most useful part of the
+output:
+
+```
+- Imported from: Checkmarx SAST (rule `SQL_Injection`)
+- Severity — tool: high, ours: low (disagree)
+- Reachable: ✅ yes · Exploitable: ❌ no
+**Mitigated:** input reaches the query but as a bound parameter, not
+string-interpolated SQL — sqlite3's parameter binding neutralizes it.
+```
+
+The summary tallies a false-positive rate per source tool ("Checkmarx: 2
+imported, 1 confirmed true positive, 1 rejected as false positive — 50% FP
+rate per our validation"). If the tool's own severity would have escalated
+a false positive or missed a real critical, that shows up as a severity
+disagreement on a confirmed/rejected finding, not just a count.
+
+The importer targets SARIF specifically (not Checkmarx's native XML)
+because it's a tool-agnostic standard — the same parser works for Semgrep,
+CodeQL, Snyk Code, Fortify, etc. Checkmarx can export SARIF via its CLI/API
+alongside its native format.
 
 ## Model selection
 
@@ -75,14 +113,17 @@ reasoning that stage actually needs and how many times it runs per scan:
 
 ```bash
 # Cost-optimized pass over a large repo
-uv run vuln-harness /path/to/target-repo --profile economy
+uv run vuln-harness scan /path/to/target-repo --profile economy
 
 # Maximum reasoning depth everywhere (slower, more expensive)
-uv run vuln-harness /path/to/target-repo --profile thorough
+uv run vuln-harness scan /path/to/target-repo --profile thorough
 
 # Override just one stage, or force one model everywhere regardless of profile
-uv run vuln-harness /path/to/target-repo --profile economy --validator-model claude-opus-5
-uv run vuln-harness /path/to/target-repo --model claude-haiku-4-5-20251001
+uv run vuln-harness scan /path/to/target-repo --profile economy --validator-model claude-opus-5
+uv run vuln-harness scan /path/to/target-repo --model claude-haiku-4-5-20251001
+
+# Same flags work on triage — it's still the validator doing the work
+uv run vuln-harness triage /path/to/target-repo report.sarif --profile thorough
 ```
 
 Precedence per stage: an explicit `--<stage>-model` flag wins, then `--model` (uniform override),
@@ -124,18 +165,22 @@ Output for a run lands in `<repo>/.vuln-harness/runs/<timestamp>/`:
 
 ```
 src/vuln_harness/
-  cli.py            # argparse entrypoint
-  orchestrator.py   # drives the 5 stages, concurrency, error handling
-  config.py         # RunConfig (thresholds, concurrency, model, flags)
-  models.py         # Pydantic schemas passed between stages
-  state.py          # incremental JSON persistence of a run
-  report.py         # renders final state to report.md
-  git_utils.py       # worktree/branch/commit/push/gh — deterministic, no agent involved
+  cli.py             # argparse entrypoint: `scan` and `triage` subcommands
+  orchestrator.py    # drives the stages, concurrency, error handling
+  config.py          # RunConfig + MODEL_PROFILES (economy/balanced/thorough)
+  models.py          # Pydantic schemas passed between stages
+  state.py           # incremental JSON persistence of a run
+  report.py          # renders final state to report.md
+  code_metrics.py    # Stage 0: cloc-style LOC-by-language counts — deterministic, no model
+  usage.py           # aggregates per-call token/cost usage into a run-level summary
+  git_utils.py        # worktree/branch/commit/push/gh — deterministic, no agent involved
+  importers/
+    sarif.py           # parses a SARIF report (Checkmarx, Semgrep, CodeQL, ...) -> Hypothesis list
   agents/
-    base.py          # shared run_structured_agent() wrapper around claude-agent-sdk
-    recon.py          # Stage 1
-    hypothesis.py      # Stage 2
-    validator.py        # Stage 3
-    remediation.py       # Stage 4
-    pr_generator.py       # Stage 5 (text drafting only)
+    base.py            # shared run_structured_agent() wrapper around claude-agent-sdk
+    recon.py            # Stage 1 (scan only)
+    hypothesis.py        # Stage 2 (scan only)
+    validator.py          # Stage 3 (scan and triage)
+    remediation.py         # Stage 4 (scan only)
+    pr_generator.py         # Stage 5 (scan only; text drafting only)
 ```

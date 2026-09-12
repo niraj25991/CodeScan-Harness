@@ -127,24 +127,6 @@ class ReconResult(BaseModel):
     notes: str = ""
 
 
-class Hypothesis(BaseModel):
-    id: str = Field(description="Short stable id, e.g. 'h-1'")
-    entry_point_id: str
-    vuln_class: str = Field(description="e.g. CWE-89 SQL Injection, CWE-79 XSS, CWE-78 Command Injection")
-    title: str
-    file: str
-    line_start: Optional[int] = None
-    line_end: Optional[int] = None
-    severity: Severity
-    reasoning: str = Field(description="Why this looks exploitable: tainted source -> sink path")
-
-
-class Verdict(str, Enum):
-    confirmed = "confirmed"
-    rejected = "rejected"
-    needs_more_info = "needs_more_info"
-
-
 class PathStep(BaseModel):
     file: str
     line: Optional[int] = None
@@ -153,6 +135,39 @@ class PathStep(BaseModel):
         description="What happens at this hop, e.g. 'user input read from query param `username`', "
         "'passed unsanitized into f-string', 'string passed to os.popen'"
     )
+
+
+class Hypothesis(BaseModel):
+    id: str = Field(description="Short stable id, e.g. 'h-1'")
+    entry_point_id: str = Field(
+        description="Real EntryPoint.id for hypotheses we generated ourselves; a synthetic "
+        "'ext-<n>' id for imported findings, which skip our own recon."
+    )
+    vuln_class: str = Field(description="e.g. CWE-89 SQL Injection, CWE-79 XSS, CWE-78 Command Injection")
+    title: str
+    file: str
+    line_start: Optional[int] = None
+    line_end: Optional[int] = None
+    severity: Severity
+    reasoning: str = Field(description="Why this looks exploitable: tainted source -> sink path")
+    candidate_path: list[PathStep] = Field(
+        default_factory=list,
+        description="A claimed source-to-sink path to re-verify hop by hop, e.g. imported from an "
+        "external SAST tool's own taint trace. When present, the validator should treat this as a "
+        "specific claim to check against the real code, not explore from scratch.",
+    )
+    source: str = Field(default="generated", description="'generated' (our own recon+hypothesis) or 'imported'")
+    external_tool: Optional[str] = Field(default=None, description="e.g. 'Checkmarx SAST', if imported")
+    external_rule_id: Optional[str] = Field(default=None, description="The external tool's rule/query id")
+    external_severity: Optional[Severity] = Field(
+        default=None, description="The external tool's own severity rating, kept separate from ours"
+    )
+
+
+class Verdict(str, Enum):
+    confirmed = "confirmed"
+    rejected = "rejected"
+    needs_more_info = "needs_more_info"
 
 
 class ValidationResult(BaseModel):

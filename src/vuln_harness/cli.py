@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .config import MODEL_PROFILES, RunConfig
 from .models import Severity
-from .orchestrator import run_pipeline
+from .orchestrator import run_pipeline, run_triage
 
 
 def _detect_default_branch(repo_path: Path) -> str:
@@ -24,7 +24,7 @@ def _detect_default_branch(repo_path: Path) -> str:
         return "main"
 
 
-def _check_prereqs(auto_pr: bool) -> list[str]:
+def _check_prereqs(auto_pr: bool = False) -> list[str]:
     problems = []
     if shutil.which("claude") is None:
         problems.append(
@@ -37,29 +37,7 @@ def _check_prereqs(auto_pr: bool) -> list[str]:
     return problems
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="vuln-harness",
-        description="Recon -> hypothesize -> validate -> fix -> PR pipeline for finding and remediating vulnerabilities.",
-    )
-    parser.add_argument("repo", type=Path, help="Path to a local git repository to scan")
-    parser.add_argument("--base-branch", default=None, help="Branch PRs target (default: repo's current branch)")
-    parser.add_argument(
-        "--severity-threshold", choices=[s.value for s in Severity], default=Severity.medium.value,
-        help="Minimum validated severity that gets remediated + PR'd (default: medium)",
-    )
-    parser.add_argument(
-        "--max-hypotheses-per-entry-point", type=int, default=3,
-        help="Cap on hypotheses generated per entry point (default: 3)",
-    )
-    parser.add_argument(
-        "--concurrency", type=int, default=4, help="Concurrent validator agents (default: 4)"
-    )
-    parser.add_argument(
-        "--auto-pr", action="store_true",
-        help="Push branches and open PRs for confirmed, fixed vulnerabilities. "
-             "Without this flag, fixes are committed locally to inspectable worktrees but nothing is pushed.",
-    )
+def _add_model_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--profile", choices=sorted(MODEL_PROFILES), default="balanced",
         help="Per-stage model tiering (default: balanced). 'economy' minimizes cost, 'thorough' "
@@ -71,20 +49,90 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--validator-model", default=None, help="Override just the validator stage's model")
     parser.add_argument("--remediation-model", default=None, help="Override just the remediation stage's model")
     parser.add_argument("--pr-draft-model", default=None, help="Override just the PR-drafting stage's model")
-    parser.add_argument("--pr-remote", default="origin", help="git remote to push branches to (default: origin)")
-    parser.add_argument(
+
+
+def _model_config_kwargs(args: argparse.Namespace) -> dict[str, str]:
+    # Precedence per stage: an explicit --<stage>-model flag wins, then --model
+    # (a uniform override for every stage), then the chosen --profile's default.
+    return {
+        "profile": args.profile,
+        "recon_model": args.recon_model or args.model or "",
+        "hypothesis_model": args.hypothesis_model or args.model or "",
+        "validator_model": args.validator_model or args.model or "",
+        "remediation_model": args.remediation_model or args.model or "",
+        "pr_draft_model": args.pr_draft_model or args.model or "",
+    }
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="vuln-harness",
+        description="Recon -> hypothesize -> validate -> fix -> PR pipeline for finding and remediating vulnerabilities.",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    scan = subparsers.add_parser(
+        "scan", help="Full pipeline: recon -> hypothesize -> validate -> fix -> PR"
+    )
+    scan.add_argument("repo", type=Path, help="Path to a local git repository to scan")
+    scan.add_argument("--base-branch", default=None, help="Branch PRs target (default: repo's current branch)")
+    scan.add_argument(
+        "--severity-threshold", choices=[s.value for s in Severity], default=Severity.medium.value,
+        help="Minimum validated severity that gets remediated + PR'd (default: medium)",
+    )
+    scan.add_argument(
+        "--max-hypotheses-per-entry-point", type=int, default=3,
+        help="Cap on hypotheses generated per entry point (default: 3)",
+    )
+    scan.add_argument("--concurrency", type=int, default=4, help="Concurrent validator agents (default: 4)")
+    scan.add_argument(
+        "--auto-pr", action="store_true",
+        help="Push branches and open PRs for confirmed, fixed vulnerabilities. "
+             "Without this flag, fixes are committed locally to inspectable worktrees but nothing is pushed.",
+    )
+    _add_model_args(scan)
+    scan.add_argument("--pr-remote", default="origin", help="git remote to push branches to (default: origin)")
+    scan.add_argument(
         "--output-dir", type=Path, default=Path(".vuln-harness"),
         help="Where run state/logs/reports are written, relative to the repo (default: .vuln-harness)",
     )
+
+    triage = subparsers.add_parser(
+        "triage",
+        help="Validate + risk-rate findings imported from an external SAST tool's SARIF report "
+             "(skips our own recon/hypothesis; never opens a PR)",
+    )
+    triage.add_argument("repo", type=Path, help="Path to the local git repository the report was generated against")
+    triage.add_argument("report", type=Path, help="Path to a SARIF (.sarif/.json) report")
+    triage.add_argument(
+        "--tool", default=None, help="Override the tool name shown in the report (default: read from the SARIF file)"
+    )
+    triage.add_argument(
+        "--severity-threshold", choices=[s.value for s in Severity], default=Severity.low.value,
+        help="Minimum validated severity counted as 'confirmed' in the summary (default: low — "
+             "triage is meant to review everything the external tool flagged)",
+    )
+    triage.add_argument("--concurrency", type=int, default=4, help="Concurrent validator agents (default: 4)")
+    _add_model_args(triage)
+    triage.add_argument(
+        "--output-dir", type=Path, default=Path(".vuln-harness"),
+        help="Where run state/logs/reports are written, relative to the repo (default: .vuln-harness)",
+    )
+
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-
-    repo_path = args.repo.resolve()
+def _resolve_repo(repo_arg: Path) -> Path | None:
+    repo_path = repo_arg.resolve()
     if not (repo_path / ".git").exists():
         print(f"error: {repo_path} is not a git repository root", file=sys.stderr)
+        return None
+    return repo_path
+
+
+def _run_scan(args: argparse.Namespace) -> int:
+    repo_path = _resolve_repo(args.repo)
+    if repo_path is None:
         return 2
 
     problems = _check_prereqs(auto_pr=args.auto_pr)
@@ -93,16 +141,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: {p}", file=sys.stderr)
         return 2
 
-    # Precedence per stage: an explicit --<stage>-model flag wins, then --model
-    # (a uniform override for every stage), then the chosen --profile's default.
     config = RunConfig(
         repo_path=repo_path,
-        profile=args.profile,
-        recon_model=args.recon_model or args.model or "",
-        hypothesis_model=args.hypothesis_model or args.model or "",
-        validator_model=args.validator_model or args.model or "",
-        remediation_model=args.remediation_model or args.model or "",
-        pr_draft_model=args.pr_draft_model or args.model or "",
         base_branch=args.base_branch or _detect_default_branch(repo_path),
         severity_threshold=Severity(args.severity_threshold),
         max_hypotheses_per_entry_point=args.max_hypotheses_per_entry_point,
@@ -111,17 +151,54 @@ def main(argv: list[str] | None = None) -> int:
         pr_remote=args.pr_remote,
         output_dir=repo_path / args.output_dir,
         run_id=time.strftime("%Y%m%d-%H%M%S"),
+        **_model_config_kwargs(args),
     )
 
     if not args.auto_pr:
         print("(dry-run: no branches will be pushed or PRs opened — pass --auto-pr to do so)\n", file=sys.stderr)
 
+    asyncio.run(run_pipeline(config))
+    return 0
+
+
+def _run_triage(args: argparse.Namespace) -> int:
+    repo_path = _resolve_repo(args.repo)
+    if repo_path is None:
+        return 2
+
+    report_path = args.report.resolve()
+    if not report_path.exists():
+        print(f"error: {report_path} does not exist", file=sys.stderr)
+        return 2
+
+    problems = _check_prereqs()
+    if problems:
+        for p in problems:
+            print(f"error: {p}", file=sys.stderr)
+        return 2
+
+    config = RunConfig(
+        repo_path=repo_path,
+        severity_threshold=Severity(args.severity_threshold),
+        validator_concurrency=args.concurrency,
+        output_dir=repo_path / args.output_dir,
+        run_id=time.strftime("%Y%m%d-%H%M%S"),
+        **_model_config_kwargs(args),
+    )
+
+    asyncio.run(run_triage(config, report_path, tool_name=args.tool))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
     try:
-        asyncio.run(run_pipeline(config))
+        if args.command == "scan":
+            return _run_scan(args)
+        return _run_triage(args)
     except KeyboardInterrupt:
         print("\ninterrupted", file=sys.stderr)
         return 130
-    return 0
 
 
 if __name__ == "__main__":

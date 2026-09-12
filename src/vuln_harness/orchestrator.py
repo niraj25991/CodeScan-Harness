@@ -13,6 +13,7 @@ from .agents.recon import run_recon
 from .agents.remediation import run_remediation
 from .agents.validator import run_validator
 from .config import RunConfig
+from .importers.sarif import parse_sarif
 from .models import CoverageSummary, Hypothesis, PRResult, RunUsageSummary, ValidationResult, Verdict
 from .report import write_report
 from .state import RunState
@@ -21,23 +22,10 @@ console = Console()
 
 
 async def run_pipeline(config: RunConfig) -> RunState:
+    """Full pipeline: our own recon -> hypothesis -> validate -> remediate -> PR."""
     state = RunState(config.run_dir())
-
-    console.rule(f"Model plan — profile: {config.profile}")
-    for stage, model in config.model_plan().items():
-        console.print(f"  {stage}: [bold]{model}[/bold]")
-
-    console.rule("Stage 0: Code metrics")
-    metrics = code_metrics.collect_code_metrics(config.repo_path)
-    state.save_code_metrics(metrics)
-    lang_summary = ", ".join(
-        f"{name} ({stats.code_lines} lines)"
-        for name, stats in sorted(metrics.languages.items(), key=lambda kv: -kv[1].code_lines)
-    ) or "no recognized source files"
-    console.print(
-        f"[bold]{metrics.total_files}[/bold] files, [bold]{metrics.total_code_lines}[/bold] code lines "
-        f"({metrics.source}) — {lang_summary}"
-    )
+    _print_model_plan(config)
+    _print_code_metrics(config, state)
 
     console.rule(f"Stage 1: Recon — {config.repo_path}")
     recon = await run_recon(
@@ -80,6 +68,40 @@ async def run_pipeline(config: RunConfig) -> RunState:
     if not hypotheses:
         return _finish(state, config)
 
+    confirmed = await _run_validation(config, state, hypotheses)
+    if not confirmed:
+        return _finish(state, config)
+
+    console.rule("Stage 4 + 5: Remediation & PRs")
+    worktrees_dir = config.run_dir() / "worktrees"
+    for h, v in confirmed:
+        await _remediate_and_pr(config, state, h, v, worktrees_dir)
+
+    return _finish(state, config)
+
+
+async def run_triage(config: RunConfig, report_path: Path, tool_name: str | None = None) -> RunState:
+    """Triage findings imported from an external SAST tool's report: validate
+    and risk-rate each one, but skip our own recon/hypothesis (the report
+    already supplies source+sink) and skip remediation/PR (triage-only)."""
+    state = RunState(config.run_dir())
+    _print_model_plan(config)
+    _print_code_metrics(config, state)
+
+    console.rule(f"Importing findings — {report_path}")
+    hypotheses = parse_sarif(report_path, tool_name=tool_name)
+    state.save_hypotheses(hypotheses)
+    console.print(f"[bold]{len(hypotheses)}[/bold] finding(s) imported")
+    if not hypotheses:
+        return _finish(state, config)
+
+    await _run_validation(config, state, hypotheses)
+    return _finish(state, config)
+
+
+async def _run_validation(
+    config: RunConfig, state: RunState, hypotheses: list[Hypothesis]
+) -> list[tuple[Hypothesis, ValidationResult]]:
     console.rule("Stage 3: Validation")
     semaphore = asyncio.Semaphore(config.validator_concurrency)
 
@@ -106,15 +128,27 @@ async def run_pipeline(config: RunConfig) -> RunState:
     console.print(
         f"[bold]{len(confirmed)}[/bold] confirmed at/above {config.severity_threshold.value} severity"
     )
-    if not confirmed:
-        return _finish(state, config)
+    return confirmed
 
-    console.rule("Stage 4 + 5: Remediation & PRs")
-    worktrees_dir = config.run_dir() / "worktrees"
-    for h, v in confirmed:
-        await _remediate_and_pr(config, state, h, v, worktrees_dir)
 
-    return _finish(state, config)
+def _print_model_plan(config: RunConfig) -> None:
+    console.rule(f"Model plan — profile: {config.profile}")
+    for stage, model in config.model_plan().items():
+        console.print(f"  {stage}: [bold]{model}[/bold]")
+
+
+def _print_code_metrics(config: RunConfig, state: RunState) -> None:
+    console.rule("Stage 0: Code metrics")
+    metrics = code_metrics.collect_code_metrics(config.repo_path)
+    state.save_code_metrics(metrics)
+    lang_summary = ", ".join(
+        f"{name} ({stats.code_lines} lines)"
+        for name, stats in sorted(metrics.languages.items(), key=lambda kv: -kv[1].code_lines)
+    ) or "no recognized source files"
+    console.print(
+        f"[bold]{metrics.total_files}[/bold] files, [bold]{metrics.total_code_lines}[/bold] code lines "
+        f"({metrics.source}) — {lang_summary}"
+    )
 
 
 def _compute_coverage(state: RunState, config: RunConfig) -> CoverageSummary:
@@ -141,12 +175,13 @@ def _finish(state: RunState, config: RunConfig) -> RunState:
 
     write_report(state, config)
     console.rule("Coverage")
-    console.print(
-        f"Entry points: [bold]{coverage.entry_points_analyzed}/{coverage.entry_points_total}[/bold] analyzed "
-        f"({coverage.entry_points_failed} failed) · "
-        f"Files read: [bold]{coverage.files_touched}/{coverage.files_total}[/bold] "
-        f"({coverage.file_coverage_pct}%)"
-    )
+    coverage_line = f"Files read: [bold]{coverage.files_touched}/{coverage.files_total}[/bold] ({coverage.file_coverage_pct}%)"
+    if state.recon is not None:
+        coverage_line = (
+            f"Entry points: [bold]{coverage.entry_points_analyzed}/{coverage.entry_points_total}[/bold] analyzed "
+            f"({coverage.entry_points_failed} failed) · " + coverage_line
+        )
+    console.print(coverage_line)
     console.rule("Usage & cost")
     console.print(_usage_table(usage))
     cost_per_100k = f"${usage.cost_per_100k_loc:.4f}" if usage.cost_per_100k_loc is not None else "n/a"
@@ -179,20 +214,22 @@ def _usage_table(usage: RunUsageSummary) -> Table:
 
 def _findings_table(state: RunState) -> Table:
     table = Table(show_lines=True)
-    for col in ("ID", "Title", "Class", "Severity", "Reachable", "Exploitable", "Verdict", "PR"):
+    for col in ("ID", "Title", "Class", "Source", "Severity", "Reachable", "Exploitable", "Verdict", "PR"):
         table.add_column(col)
     for h in state.hypotheses:
         v = state.validations.get(h.id)
         pr = state.prs.get(h.id)
         pr_cell = pr.pr_url if pr and pr.pr_url else ("-" if not pr else pr.skipped_reason or "-")
+        source_cell = h.external_tool if h.source == "imported" else "harness"
         if v is None:
-            table.add_row(h.id, h.title, h.vuln_class, h.severity.value, "-", "-", "not validated", pr_cell)
+            table.add_row(h.id, h.title, h.vuln_class, source_cell, h.severity.value, "-", "-", "not validated", pr_cell)
             continue
         verdict_style = {"confirmed": "red", "rejected": "green", "needs_more_info": "yellow"}[v.verdict.value]
         table.add_row(
             h.id,
             h.title,
             h.vuln_class,
+            source_cell,
             v.severity.value,
             "✅" if v.reachable else "❌",
             "✅" if v.exploitable else "❌",
