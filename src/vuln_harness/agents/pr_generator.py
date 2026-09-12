@@ -5,7 +5,7 @@ from pathlib import Path
 
 from claude_agent_sdk import ClaudeAgentOptions
 
-from ..models import Fix, Hypothesis, PRDraft, ValidationResult
+from ..models import AgentUsage, Fix, Hypothesis, PRDraft, ValidationResult
 from .base import run_structured_agent
 
 SYSTEM_PROMPT = """\
@@ -31,6 +31,7 @@ async def draft_pr(
     validation: ValidationResult,
     fix: Fix,
     log_path: Path | None = None,
+    usage_sink: list[AgentUsage] | None = None,
 ) -> PRDraft:
     options = ClaudeAgentOptions(
         model=model,
@@ -48,5 +49,8 @@ async def draft_pr(
         user_prompt=f"Draft the PR for:\n\n{json.dumps(payload, indent=2)}",
         result_model=PRDraft,
         options=options,
+        stage="pr_draft",
+        key=hypothesis.id,
         log_path=log_path,
+        usage_sink=usage_sink,
     )

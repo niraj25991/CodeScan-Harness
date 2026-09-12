@@ -13,6 +13,7 @@ import pytest
 from vuln_harness import git_utils, orchestrator
 from vuln_harness.config import RunConfig
 from vuln_harness.models import (
+    AgentUsage,
     EntryPoint,
     Fix,
     Hypothesis,
@@ -64,20 +65,39 @@ def _config(tmp_path: Path, *, auto_pr: bool, severity_threshold: Severity = Sev
     )
 
 
+def _usage(stage: str, key: str, *, cost: float) -> AgentUsage:
+    return AgentUsage(
+        stage=stage, key=key, configured_model="claude-sonnet-5", models_used=["claude-sonnet-4-5-20250514"],
+        input_tokens=1000, output_tokens=200, cost_usd=cost,
+    )
+
+
 def _patch_agents(monkeypatch, *, validation=CONFIRMED_VALIDATION):
-    async def fake_recon(repo_path, model, log_path=None):
+    async def fake_recon(repo_path, model, log_path=None, touched_files=None, usage_sink=None):
+        if usage_sink is not None:
+            usage_sink.append(_usage("recon", "run", cost=0.01))
         return RECON
 
-    async def fake_hypothesis(repo_path, model, recon, entry_point, max_hypotheses, log_path=None):
+    async def fake_hypothesis(
+        repo_path, model, recon, entry_point, max_hypotheses, log_path=None, touched_files=None, usage_sink=None
+    ):
+        if usage_sink is not None:
+            usage_sink.append(_usage("hypothesis", entry_point.id, cost=0.02))
         return [HYPOTHESIS]
 
-    async def fake_validator(repo_path, model, hypothesis, log_path=None):
+    async def fake_validator(repo_path, model, hypothesis, log_path=None, touched_files=None, usage_sink=None):
+        if usage_sink is not None:
+            usage_sink.append(_usage("validator", hypothesis.id, cost=0.03))
         return validation
 
-    async def fake_remediation(worktree_path, model, hypothesis, validation, log_path=None):
+    async def fake_remediation(worktree_path, model, hypothesis, validation, log_path=None, usage_sink=None):
+        if usage_sink is not None:
+            usage_sink.append(_usage("remediation", hypothesis.id, cost=0.04))
         return FIX
 
-    async def fake_draft_pr(model, hypothesis, validation, fix, log_path=None):
+    async def fake_draft_pr(model, hypothesis, validation, fix, log_path=None, usage_sink=None):
+        if usage_sink is not None:
+            usage_sink.append(_usage("pr_draft", hypothesis.id, cost=0.05))
         return PR_DRAFT
 
     monkeypatch.setattr(orchestrator, "run_recon", fake_recon)
@@ -121,6 +141,18 @@ async def test_auto_pr_opens_pr_for_confirmed_high_severity(monkeypatch, tmp_pat
     assert len(calls["gh_pr_create"]) == 1
     report_text = (state.run_dir / "report.md").read_text()
     assert "https://example.com/pr/1" in report_text
+
+    # One usage-tracked call per stage (recon, hypothesis, validator, remediation, pr_draft).
+    assert state.usage is not None
+    assert state.usage.calls == 5
+    assert state.usage.total_cost_usd == pytest.approx(0.01 + 0.02 + 0.03 + 0.04 + 0.05)
+    assert set(state.usage.by_stage) == {"recon", "hypothesis", "validator", "remediation", "pr_draft"}
+    assert state.usage.by_stage["remediation"].cost_usd == pytest.approx(0.04)
+    assert state.usage.by_stage["remediation"].models_used == ["claude-sonnet-4-5-20250514"]
+    # No source files under the empty tmp repo -> no LOC to divide cost by.
+    assert state.usage.cost_per_100k_loc is None
+    assert "Usage & cost" in report_text
+    assert "0.1500" in report_text
 
 
 async def test_dry_run_commits_locally_but_does_not_push_or_open_pr(monkeypatch, tmp_path):

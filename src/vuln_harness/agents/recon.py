@@ -4,7 +4,7 @@ from pathlib import Path
 
 from claude_agent_sdk import ClaudeAgentOptions
 
-from ..models import ReconResult
+from ..models import AgentUsage, ReconResult
 from .base import run_structured_agent
 
 SYSTEM_PROMPT = """\
@@ -34,7 +34,13 @@ and give your final structured answer.
 """
 
 
-async def run_recon(repo_path: Path, model: str, log_path: Path | None = None) -> ReconResult:
+async def run_recon(
+    repo_path: Path,
+    model: str,
+    log_path: Path | None = None,
+    touched_files: set[str] | None = None,
+    usage_sink: list[AgentUsage] | None = None,
+) -> ReconResult:
     options = ClaudeAgentOptions(
         cwd=str(repo_path),
         model=model,
@@ -51,5 +57,9 @@ async def run_recon(repo_path: Path, model: str, log_path: Path | None = None) -
         ),
         result_model=ReconResult,
         options=options,
+        stage="recon",
+        key="run",
         log_path=log_path,
+        touched_files=touched_files,
+        usage_sink=usage_sink,
     )

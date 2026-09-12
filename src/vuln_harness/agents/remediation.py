@@ -5,7 +5,7 @@ from pathlib import Path
 
 from claude_agent_sdk import ClaudeAgentOptions
 
-from ..models import Fix, Hypothesis, ValidationResult
+from ..models import AgentUsage, Fix, Hypothesis, ValidationResult
 from .base import run_structured_agent
 
 SYSTEM_PROMPT = """\
@@ -42,6 +42,7 @@ async def run_remediation(
     hypothesis: Hypothesis,
     validation: ValidationResult,
     log_path: Path | None = None,
+    usage_sink: list[AgentUsage] | None = None,
 ) -> Fix:
     options = ClaudeAgentOptions(
         cwd=str(worktree_path),
@@ -66,7 +67,10 @@ async def run_remediation(
         ),
         result_model=Fix,
         options=options,
+        stage="remediation",
+        key=hypothesis.id,
         log_path=log_path,
+        usage_sink=usage_sink,
     )
     fix.hypothesis_id = hypothesis.id
     return fix

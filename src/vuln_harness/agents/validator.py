@@ -5,7 +5,7 @@ from pathlib import Path
 
 from claude_agent_sdk import ClaudeAgentOptions
 
-from ..models import Hypothesis, Verdict, ValidationResult
+from ..models import AgentUsage, Hypothesis, Verdict, ValidationResult
 from .base import run_structured_agent
 
 SYSTEM_PROMPT = """\
@@ -35,9 +35,16 @@ human can see why.
 
 Verdicts:
 - "confirmed": reachable AND exploitable. Include exploit_scenario — \
-  realistic attacker steps and impact.
+  realistic attacker steps and impact — and remediation_guidance: the \
+  specific fix approach you'd recommend (e.g. "use parameterized queries \
+  via cursor.execute placeholders instead of the f-string"; "escape with \
+  the framework's autoescaping instead of manual string concatenation"), \
+  naming the idiomatic mechanism for this codebase's stack, not a generic \
+  "sanitize input".
 - "rejected": not reachable, or reachable but not exploitable. Explain \
-  exactly why in rejection_reason.
+  exactly why in rejection_reason — if reachable but not exploitable, name \
+  the specific control that neutralizes it (parameterization, escaping, \
+  allow-list, auth check, ...), not just "seems fine".
 - "needs_more_info": genuinely ambiguous after real investigation (e.g. \
   behavior depends on external configuration you cannot observe). Use this \
   sparingly — prefer a confident confirmed/rejected verdict.
@@ -51,6 +58,8 @@ async def run_validator(
     model: str,
     hypothesis: Hypothesis,
     log_path: Path | None = None,
+    touched_files: set[str] | None = None,
+    usage_sink: list[AgentUsage] | None = None,
 ) -> ValidationResult:
     options = ClaudeAgentOptions(
         cwd=str(repo_path),
@@ -69,7 +78,11 @@ async def run_validator(
         ),
         result_model=ValidationResult,
         options=options,
+        stage="validator",
+        key=hypothesis.id,
         log_path=log_path,
+        touched_files=touched_files,
+        usage_sink=usage_sink,
     )
     result.hypothesis_id = hypothesis.id
     # Don't trust the model to keep verdict consistent with reachable/exploitable

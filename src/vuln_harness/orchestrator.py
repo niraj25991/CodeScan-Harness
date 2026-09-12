@@ -6,14 +6,14 @@ from pathlib import Path
 from rich.console import Console
 from rich.table import Table
 
-from . import git_utils
+from . import code_metrics, git_utils, usage as usage_mod
 from .agents.hypothesis import run_hypothesis
 from .agents.pr_generator import draft_pr
 from .agents.recon import run_recon
 from .agents.remediation import run_remediation
 from .agents.validator import run_validator
 from .config import RunConfig
-from .models import Hypothesis, PRResult, ValidationResult, Verdict
+from .models import CoverageSummary, Hypothesis, PRResult, RunUsageSummary, ValidationResult, Verdict
 from .report import write_report
 from .state import RunState
 
@@ -23,8 +23,27 @@ console = Console()
 async def run_pipeline(config: RunConfig) -> RunState:
     state = RunState(config.run_dir())
 
+    console.rule(f"Model plan — profile: {config.profile}")
+    for stage, model in config.model_plan().items():
+        console.print(f"  {stage}: [bold]{model}[/bold]")
+
+    console.rule("Stage 0: Code metrics")
+    metrics = code_metrics.collect_code_metrics(config.repo_path)
+    state.save_code_metrics(metrics)
+    lang_summary = ", ".join(
+        f"{name} ({stats.code_lines} lines)"
+        for name, stats in sorted(metrics.languages.items(), key=lambda kv: -kv[1].code_lines)
+    ) or "no recognized source files"
+    console.print(
+        f"[bold]{metrics.total_files}[/bold] files, [bold]{metrics.total_code_lines}[/bold] code lines "
+        f"({metrics.source}) — {lang_summary}"
+    )
+
     console.rule(f"Stage 1: Recon — {config.repo_path}")
-    recon = await run_recon(config.repo_path, config.model, log_path=state.log_path("recon", "run"))
+    recon = await run_recon(
+        config.repo_path, config.recon_model, log_path=state.log_path("recon", "run"),
+        touched_files=state.touched_files, usage_sink=state.usages,
+    )
     state.save_recon(recon)
     console.print(
         f"[bold]{len(recon.entry_points)}[/bold] entry point(s) — "
@@ -32,24 +51,28 @@ async def run_pipeline(config: RunConfig) -> RunState:
     )
 
     console.rule("Stage 2: Hypothesis generation")
-    hyp_results = await asyncio.gather(
-        *[
-            run_hypothesis(
+
+    async def hypothesize_one(ep) -> list[Hypothesis] | BaseException:
+        try:
+            return await run_hypothesis(
                 config.repo_path,
-                config.model,
+                config.hypothesis_model,
                 recon,
                 ep,
                 config.max_hypotheses_per_entry_point,
                 log_path=state.log_path("hypothesis", ep.id),
+                touched_files=state.touched_files,
+                usage_sink=state.usages,
             )
-            for ep in recon.entry_points
-        ],
-        return_exceptions=True,
-    )
+        except BaseException as exc:  # noqa: BLE001 — surfaced to caller, not swallowed
+            return exc
+
+    hyp_results = await asyncio.gather(*[hypothesize_one(ep) for ep in recon.entry_points])
     hypotheses: list[Hypothesis] = []
     for ep, result in zip(recon.entry_points, hyp_results):
         if isinstance(result, BaseException):
             console.print(f"[yellow]hypothesis stage failed for {ep.id}: {result}[/yellow]")
+            state.hypothesis_failures[ep.id] = str(result)
             continue
         hypotheses.extend(result)
     state.save_hypotheses(hypotheses)
@@ -64,7 +87,8 @@ async def run_pipeline(config: RunConfig) -> RunState:
         async with semaphore:
             try:
                 return await run_validator(
-                    config.repo_path, config.model, h, log_path=state.log_path("validator", h.id)
+                    config.repo_path, config.validator_model, h, log_path=state.log_path("validator", h.id),
+                    touched_files=state.touched_files, usage_sink=state.usages,
                 )
             except BaseException as exc:  # noqa: BLE001 — surfaced to caller, not swallowed
                 return exc
@@ -74,6 +98,7 @@ async def run_pipeline(config: RunConfig) -> RunState:
     for h, v in zip(hypotheses, validations):
         if isinstance(v, BaseException):
             console.print(f"[yellow]validation failed for {h.id}: {v}[/yellow]")
+            state.validation_failures[h.id] = str(v)
             continue
         state.save_validation(v)
         if v.verdict == Verdict.confirmed and config.meets_threshold(v.severity):
@@ -92,12 +117,64 @@ async def run_pipeline(config: RunConfig) -> RunState:
     return _finish(state, config)
 
 
+def _compute_coverage(state: RunState, config: RunConfig) -> CoverageSummary:
+    source_files = code_metrics.list_source_files(config.repo_path)
+    touched = {Path(p) for p in state.touched_files}
+    entry_points_total = len(state.recon.entry_points) if state.recon else 0
+    entry_points_failed = len(state.hypothesis_failures)
+    return CoverageSummary(
+        entry_points_total=entry_points_total,
+        entry_points_analyzed=max(entry_points_total - entry_points_failed, 0),
+        entry_points_failed=entry_points_failed,
+        files_total=len(source_files),
+        files_touched=len(touched & source_files),
+    )
+
+
 def _finish(state: RunState, config: RunConfig) -> RunState:
+    coverage = _compute_coverage(state, config)
+    state.save_coverage(coverage)
+
+    total_code_lines = state.code_metrics.total_code_lines if state.code_metrics else 0
+    usage = usage_mod.summarize(state.usages, total_code_lines)
+    state.save_usage(usage)
+
     write_report(state, config)
+    console.rule("Coverage")
+    console.print(
+        f"Entry points: [bold]{coverage.entry_points_analyzed}/{coverage.entry_points_total}[/bold] analyzed "
+        f"({coverage.entry_points_failed} failed) · "
+        f"Files read: [bold]{coverage.files_touched}/{coverage.files_total}[/bold] "
+        f"({coverage.file_coverage_pct}%)"
+    )
+    console.rule("Usage & cost")
+    console.print(_usage_table(usage))
+    cost_per_100k = f"${usage.cost_per_100k_loc:.4f}" if usage.cost_per_100k_loc is not None else "n/a"
+    console.print(
+        f"Total: [bold]{usage.calls}[/bold] agent calls, "
+        f"[bold]{usage.total_input_tokens + usage.total_output_tokens}[/bold] tokens, "
+        f"[bold]${usage.total_cost_usd:.4f}[/bold] ({cost_per_100k}/100K LOC)"
+    )
     console.rule("Findings")
     console.print(_findings_table(state))
     console.print(f"Full report: {state.run_dir / 'report.md'}")
     return state
+
+
+def _usage_table(usage: RunUsageSummary) -> Table:
+    table = Table(show_lines=True)
+    for col in ("Stage", "Calls", "Input tok", "Output tok", "Cost (USD)", "Model(s) used"):
+        table.add_column(col)
+    for stage, stats in usage.by_stage.items():
+        table.add_row(
+            stage,
+            str(stats.calls),
+            str(stats.input_tokens),
+            str(stats.output_tokens),
+            f"${stats.cost_usd:.4f}",
+            ", ".join(stats.models_used) or "-",
+        )
+    return table
 
 
 def _findings_table(state: RunState) -> Table:
@@ -144,8 +221,9 @@ async def _remediate_and_pr(
 
     try:
         fix = await run_remediation(
-            worktree.path, config.model, hypothesis, validation,
+            worktree.path, config.remediation_model, hypothesis, validation,
             log_path=state.log_path("remediation", hypothesis.id),
+            usage_sink=state.usages,
         )
         state.save_fix(fix)
 
@@ -158,8 +236,9 @@ async def _remediate_and_pr(
             return
 
         draft = await draft_pr(
-            config.model, hypothesis, validation, fix,
+            config.pr_draft_model, hypothesis, validation, fix,
             log_path=state.log_path("pr_draft", hypothesis.id),
+            usage_sink=state.usages,
         )
         commit_sha = git_utils.commit_all(worktree.path, draft.title)
 

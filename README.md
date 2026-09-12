@@ -60,10 +60,43 @@ uv run vuln-harness /path/to/target-repo \
   --base-branch main
 ```
 
+## Model selection
+
+Each stage uses a different model by default (`--profile balanced`), chosen by how much
+reasoning that stage actually needs and how many times it runs per scan:
+
+| Stage | economy | balanced (default) | thorough | Why |
+|---|---|---|---|---|
+| recon | haiku | **sonnet** | opus | Runs once; sets the ceiling for everything downstream — a missed entry point never gets hypothesized about at all. |
+| hypothesis | haiku | **haiku** | sonnet | Runs once *per entry point* (the widest fan-out) and is deliberately "cast a wide net" — the validator independently re-checks every claim, so a cheap model here costs little precision. |
+| validator | sonnet | **opus** | opus | The precision-critical stage: it decides confirmed/rejected. A wrong call either ships a bogus automated PR or buries a real vulnerability — never drops below sonnet. |
+| remediation | sonnet | **sonnet** | opus | Writes the actual code diff that becomes the PR, but only runs once per *confirmed* finding — the lowest-volume LLM stage, so a stronger model here is cheap in aggregate. |
+| pr_draft | haiku | **haiku** | sonnet | Pure text formatting from already-extracted structured data — no code reasoning, no tools. A bigger model buys nothing. |
+
+```bash
+# Cost-optimized pass over a large repo
+uv run vuln-harness /path/to/target-repo --profile economy
+
+# Maximum reasoning depth everywhere (slower, more expensive)
+uv run vuln-harness /path/to/target-repo --profile thorough
+
+# Override just one stage, or force one model everywhere regardless of profile
+uv run vuln-harness /path/to/target-repo --profile economy --validator-model claude-opus-5
+uv run vuln-harness /path/to/target-repo --model claude-haiku-4-5-20251001
+```
+
+Precedence per stage: an explicit `--<stage>-model` flag wins, then `--model` (uniform override),
+then the chosen `--profile`'s default. The resolved model for every stage prints at the start of
+each run, and the actual model billed against (which can differ from an alias) shows up per stage
+in the terminal's Usage & cost table and in `report.md`.
+
 Output for a run lands in `<repo>/.vuln-harness/runs/<timestamp>/`:
+- `code_metrics.json` — cloc-style LOC-by-language breakdown (deterministic, no model involved)
+- `coverage.json` — entry points analyzed vs failed, % of source files an agent actually read
+- `usage.json` / `usage_calls.json` — tokens/cost per agent call and per stage, plus cost per 100K LOC
 - `recon.json`, `hypotheses.json`, `validations.json`, `fixes.json`, `prs.json` — structured state per stage
 - `logs/` — a transcript per agent call, for auditing *why* a verdict was reached
-- `report.md` — the human-readable summary
+- `report.md` — the human-readable summary (code metrics, coverage, usage/cost, recon, and per-finding detail)
 
 ## Safety notes
 

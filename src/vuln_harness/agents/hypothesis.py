@@ -5,7 +5,7 @@ from pathlib import Path
 
 from claude_agent_sdk import ClaudeAgentOptions
 
-from ..models import EntryPoint, HypothesesResult, Hypothesis, ReconResult
+from ..models import AgentUsage, EntryPoint, HypothesesResult, Hypothesis, ReconResult
 from .base import run_structured_agent
 
 SYSTEM_PROMPT = """\
@@ -40,6 +40,8 @@ async def run_hypothesis(
     entry_point: EntryPoint,
     max_hypotheses: int,
     log_path: Path | None = None,
+    touched_files: set[str] | None = None,
+    usage_sink: list[AgentUsage] | None = None,
 ) -> list[Hypothesis]:
     options = ClaudeAgentOptions(
         cwd=str(repo_path),
@@ -64,6 +66,10 @@ async def run_hypothesis(
         ),
         result_model=HypothesesResult,
         options=options,
+        stage="hypothesis",
+        key=entry_point.id,
         log_path=log_path,
+        touched_files=touched_files,
+        usage_sink=usage_sink,
     )
     return result.hypotheses[:max_hypotheses]

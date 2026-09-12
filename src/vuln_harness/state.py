@@ -9,7 +9,17 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from .models import Fix, Hypothesis, PRResult, ReconResult, ValidationResult
+from .models import (
+    AgentUsage,
+    CodeMetrics,
+    CoverageSummary,
+    Fix,
+    Hypothesis,
+    PRResult,
+    ReconResult,
+    RunUsageSummary,
+    ValidationResult,
+)
 
 
 class RunState:
@@ -17,16 +27,40 @@ class RunState:
         self.run_dir = run_dir
         self.run_dir.mkdir(parents=True, exist_ok=True)
         (self.run_dir / "logs").mkdir(exist_ok=True)
+        self.code_metrics: CodeMetrics | None = None
         self.recon: ReconResult | None = None
         self.hypotheses: list[Hypothesis] = []
         self.validations: dict[str, ValidationResult] = {}
         self.fixes: dict[str, Fix] = {}
         self.prs: dict[str, PRResult] = {}
+        self.coverage: CoverageSummary | None = None
+        self.usage: RunUsageSummary | None = None
+        # Populated by run_structured_agent as recon/hypothesis/validator agents
+        # actually Read files, or report their token/cost usage, and by the
+        # orchestrator when a stage call fails outright — inputs to the
+        # scan-coverage and cost numbers, not separate artifacts.
+        self.touched_files: set[str] = set()
+        self.usages: list[AgentUsage] = []
+        self.hypothesis_failures: dict[str, str] = {}
+        self.validation_failures: dict[str, str] = {}
 
     def _write(self, name: str, data: Any) -> None:
         path = self.run_dir / name
         payload = _to_jsonable(data)
         path.write_text(json.dumps(payload, indent=2))
+
+    def save_code_metrics(self, metrics: CodeMetrics) -> None:
+        self.code_metrics = metrics
+        self._write("code_metrics.json", metrics)
+
+    def save_coverage(self, coverage: CoverageSummary) -> None:
+        self.coverage = coverage
+        self._write("coverage.json", coverage)
+
+    def save_usage(self, usage: RunUsageSummary) -> None:
+        self.usage = usage
+        self._write("usage.json", usage)
+        self._write("usage_calls.json", self.usages)
 
     def save_recon(self, recon: ReconResult) -> None:
         self.recon = recon

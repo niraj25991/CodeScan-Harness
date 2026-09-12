@@ -8,7 +8,7 @@ import sys
 import time
 from pathlib import Path
 
-from .config import RunConfig
+from .config import MODEL_PROFILES, RunConfig
 from .models import Severity
 from .orchestrator import run_pipeline
 
@@ -60,7 +60,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Push branches and open PRs for confirmed, fixed vulnerabilities. "
              "Without this flag, fixes are committed locally to inspectable worktrees but nothing is pushed.",
     )
-    parser.add_argument("--model", default=None, help="Model id/alias for all stages (default: claude-sonnet-5)")
+    parser.add_argument(
+        "--profile", choices=sorted(MODEL_PROFILES), default="balanced",
+        help="Per-stage model tiering (default: balanced). 'economy' minimizes cost, 'thorough' "
+             "maximizes reasoning depth everywhere. See README for the exact model matrix.",
+    )
+    parser.add_argument("--model", default=None, help="Override every stage's model, regardless of --profile")
+    parser.add_argument("--recon-model", default=None, help="Override just the recon stage's model")
+    parser.add_argument("--hypothesis-model", default=None, help="Override just the hypothesis stage's model")
+    parser.add_argument("--validator-model", default=None, help="Override just the validator stage's model")
+    parser.add_argument("--remediation-model", default=None, help="Override just the remediation stage's model")
+    parser.add_argument("--pr-draft-model", default=None, help="Override just the PR-drafting stage's model")
     parser.add_argument("--pr-remote", default="origin", help="git remote to push branches to (default: origin)")
     parser.add_argument(
         "--output-dir", type=Path, default=Path(".vuln-harness"),
@@ -83,8 +93,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: {p}", file=sys.stderr)
         return 2
 
+    # Precedence per stage: an explicit --<stage>-model flag wins, then --model
+    # (a uniform override for every stage), then the chosen --profile's default.
     config = RunConfig(
         repo_path=repo_path,
+        profile=args.profile,
+        recon_model=args.recon_model or args.model or "",
+        hypothesis_model=args.hypothesis_model or args.model or "",
+        validator_model=args.validator_model or args.model or "",
+        remediation_model=args.remediation_model or args.model or "",
+        pr_draft_model=args.pr_draft_model or args.model or "",
         base_branch=args.base_branch or _detect_default_branch(repo_path),
         severity_threshold=Severity(args.severity_threshold),
         max_hypotheses_per_entry_point=args.max_hypotheses_per_entry_point,
@@ -94,8 +112,6 @@ def main(argv: list[str] | None = None) -> int:
         output_dir=repo_path / args.output_dir,
         run_id=time.strftime("%Y%m%d-%H%M%S"),
     )
-    if args.model:
-        config.model = args.model
 
     if not args.auto_pr:
         print("(dry-run: no branches will be pushed or PRs opened — pass --auto-pr to do so)\n", file=sys.stderr)

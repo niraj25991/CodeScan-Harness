@@ -24,6 +24,81 @@ class Severity(str, Enum):
         return {"low": 0, "medium": 1, "high": 2, "critical": 3}[self.value]
 
 
+class LanguageMetrics(BaseModel):
+    files: int
+    code_lines: int
+    comment_lines: int
+    blank_lines: int
+
+    @property
+    def total_lines(self) -> int:
+        return self.code_lines + self.comment_lines + self.blank_lines
+
+
+class CodeMetrics(BaseModel):
+    """Deterministic cloc-style LOC breakdown. Never touches a model — either
+    shells out to a real `cloc` install, or falls back to a built-in counter
+    (see code_metrics.py); `source` records which."""
+
+    languages: dict[str, LanguageMetrics]
+    total_files: int
+    total_code_lines: int
+    source: str = Field(description="'cloc' or 'builtin'")
+
+
+class CoverageSummary(BaseModel):
+    entry_points_total: int
+    entry_points_analyzed: int
+    entry_points_failed: int
+    files_total: int
+    files_touched: int
+
+    @property
+    def file_coverage_pct(self) -> float:
+        return round(100 * self.files_touched / self.files_total, 1) if self.files_total else 0.0
+
+
+class AgentUsage(BaseModel):
+    """Token/cost accounting for one agent call, read straight off the SDK's
+    ResultMessage — not estimated."""
+
+    stage: str = Field(description="recon | hypothesis | validator | remediation | pr_draft")
+    key: str = Field(description="entry_point_id / hypothesis_id / 'run', identifying which call this was")
+    configured_model: str = Field(description="Model id/alias passed in ClaudeAgentOptions.model")
+    models_used: list[str] = Field(
+        default_factory=list,
+        description="Actual raw model id(s) the SDK billed against (may differ from configured_model "
+        "if it's an alias, or list more than one on a fallback)",
+    )
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_creation_tokens: int = 0
+    cost_usd: float = 0.0
+    num_turns: int = 0
+
+
+class StageUsage(BaseModel):
+    calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+    models_used: list[str] = Field(default_factory=list)
+
+
+class RunUsageSummary(BaseModel):
+    total_input_tokens: int
+    total_output_tokens: int
+    total_cache_read_tokens: int
+    total_cache_creation_tokens: int
+    total_cost_usd: float
+    calls: int
+    by_stage: dict[str, StageUsage]
+    cost_per_100k_loc: Optional[float] = Field(
+        default=None, description="total_cost_usd / (total_code_lines / 100_000); None if no code was counted"
+    )
+
+
 class TechStack(BaseModel):
     languages: list[str] = Field(description="Primary languages, e.g. ['Python', 'JavaScript']")
     frameworks: list[str] = Field(default_factory=list, description="e.g. ['Flask', 'React']")
@@ -103,7 +178,19 @@ class ValidationResult(BaseModel):
     exploit_scenario: Optional[str] = Field(
         default=None, description="Concrete steps an attacker would take, if confirmed"
     )
-    rejection_reason: Optional[str] = Field(default=None, description="Why rejected, if rejected")
+    remediation_guidance: Optional[str] = Field(
+        default=None,
+        description="If confirmed: the recommended fix approach (e.g. 'use parameterized queries via "
+        "cursor.execute placeholders instead of the f-string'). This is guidance from validation, "
+        "not proof a fix was applied — compare against Fix.remediation_notes for what (if anything) "
+        "the remediation stage actually changed.",
+    )
+    rejection_reason: Optional[str] = Field(
+        default=None,
+        description="Why rejected: if reachable is False, why the input can't reach the sink; if "
+        "reachable but not exploitable, the specific control (parameterization, escaping, "
+        "allow-list, auth check, ...) that neutralizes it.",
+    )
 
 
 class Fix(BaseModel):
