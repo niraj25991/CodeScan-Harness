@@ -132,14 +132,20 @@ shallow (`--depth 1`) clone since scanning needs current code, not history.
 **Scans** are always launched
 from a project's page, and always show up in two places: that project's own
 scan list, and the global **Scans** page across every project. Starting a
-scan or triage navigates to that scan's page, which is the same live view as
-before — pipeline stages lighting up as they run, a grid of agent chips (one
-per entry point / finding) animating pending → running → done independently,
-findings streaming in as they validate — then becomes the results view once
-it finishes: KPI summary, cost by stage, a sortable/filterable findings
-table, and a detail drawer per finding. Revisiting a finished scan's page
-later (even after a server restart) shows the same results, reconstructed
-from the same JSON files the CLI itself writes.
+scan or triage navigates to that scan's page: pipeline stages lighting up as
+they run, a grid of agent chips (one per entry point / finding) animating
+pending → running → done independently, findings streaming in as they
+validate. The live log shows the actual output of every task as it
+completes — which entry points recon found, which hypotheses each one
+produced, each validator's evidence/exploit reasoning, each fix's summary
+and the resulting PR — not just "started"/"finished" markers, plus an
+elapsed-time clock and a best-effort "~Ns left in <stage>" estimate (derived
+from the durations of tasks in that stage that already finished, so it has
+nothing to go on for the very first one). The page then becomes the results
+view once the run finishes: KPI summary, cost by stage, a sortable/
+filterable findings table, and a detail drawer per finding. Revisiting a
+finished scan's page later (even after a server restart) shows the same
+results, reconstructed from the same JSON files the CLI itself writes.
 
 ### Persistence & auth
 

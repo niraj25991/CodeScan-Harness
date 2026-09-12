@@ -68,7 +68,10 @@ async def run_pipeline(config: RunConfig, on_event: EventCallback = _noop_event)
     await on_event({"type": "stage_finished", "stage": "recon", "entry_points": [ep.model_dump() for ep in recon.entry_points]})
 
     console.rule("Stage 2: Hypothesis generation")
-    await on_event({"type": "stage_started", "stage": "hypothesis", "keys": [ep.id for ep in recon.entry_points]})
+    await on_event({
+        "type": "stage_started", "stage": "hypothesis",
+        "keys": [ep.id for ep in recon.entry_points], "concurrency": len(recon.entry_points),
+    })
 
     async def hypothesize_one(ep) -> list[Hypothesis] | BaseException:
         await on_event({"type": "agent_started", "stage": "hypothesis", "key": ep.id, "label": ep.description})
@@ -86,7 +89,11 @@ async def run_pipeline(config: RunConfig, on_event: EventCallback = _noop_event)
             )
             await on_event({
                 "type": "agent_finished", "stage": "hypothesis", "key": ep.id, "status": "ok",
-                "duration_ms": int((time.monotonic() - t) * 1000), "summary": {"hypotheses": len(result)},
+                "duration_ms": int((time.monotonic() - t) * 1000),
+                "summary": {
+                    "hypotheses": len(result),
+                    "found": [{"id": h.id, "title": h.title, "vuln_class": h.vuln_class, "severity": h.severity.value} for h in result],
+                },
             })
             return result
         except BaseException as exc:  # noqa: BLE001 — surfaced to caller, not swallowed
@@ -115,7 +122,10 @@ async def run_pipeline(config: RunConfig, on_event: EventCallback = _noop_event)
         return await _finish(state, config, on_event)
 
     console.rule("Stage 4 + 5: Remediation & PRs")
-    await on_event({"type": "stage_started", "stage": "remediation", "keys": [h.id for h, _v in confirmed]})
+    await on_event({
+        "type": "stage_started", "stage": "remediation",
+        "keys": [h.id for h, _v in confirmed], "concurrency": 1,
+    })
     worktrees_dir = config.run_dir() / "worktrees"
     for h, v in confirmed:
         await _remediate_and_pr(config, state, h, v, worktrees_dir, on_event)
@@ -173,7 +183,10 @@ async def _run_validation(
     config: RunConfig, state: RunState, hypotheses: list[Hypothesis], on_event: EventCallback = _noop_event
 ) -> list[tuple[Hypothesis, ValidationResult]]:
     console.rule("Stage 3: Validation")
-    await on_event({"type": "stage_started", "stage": "validation", "keys": [h.id for h in hypotheses]})
+    await on_event({
+        "type": "stage_started", "stage": "validation",
+        "keys": [h.id for h in hypotheses], "concurrency": config.validator_concurrency,
+    })
     semaphore = asyncio.Semaphore(config.validator_concurrency)
 
     async def validate_one(h: Hypothesis) -> ValidationResult | BaseException:
@@ -214,6 +227,10 @@ async def _run_validation(
     )
     await on_event({"type": "stage_finished", "stage": "validation", "confirmed_count": len(confirmed)})
     return confirmed
+
+
+def _fix_summary(fix) -> dict[str, Any]:
+    return {"summary": fix.summary, "files_changed": fix.files_changed}
 
 
 def _print_model_plan(config: RunConfig) -> None:
@@ -377,15 +394,22 @@ async def _remediate_and_pr(
             git_utils.remove_worktree(config.repo_path, worktree)
             await on_event({
                 "type": "agent_finished", "stage": "remediation", "key": hypothesis.id, "status": "ok",
-                "duration_ms": int((time.monotonic() - t0) * 1000), "summary": {"pr": None, "reason": "no file changes"},
+                "duration_ms": int((time.monotonic() - t0) * 1000),
+                "summary": {"pr": None, "reason": "no file changes", "fix": _fix_summary(fix)},
             })
             return
 
+        await on_event({"type": "agent_started", "stage": "pr_draft", "key": hypothesis.id, "label": hypothesis.title})
+        t_pr = time.monotonic()
         draft = await draft_pr(
             config.pr_draft_model, hypothesis, validation, fix,
             log_path=state.log_path("pr_draft", hypothesis.id),
             usage_sink=state.usages,
         )
+        await on_event({
+            "type": "agent_finished", "stage": "pr_draft", "key": hypothesis.id, "status": "ok",
+            "duration_ms": int((time.monotonic() - t_pr) * 1000), "summary": {"title": draft.title},
+        })
         commit_sha = git_utils.commit_all(worktree.path, draft.title)
 
         if not config.auto_pr:
@@ -403,7 +427,8 @@ async def _remediate_and_pr(
             )
             await on_event({
                 "type": "agent_finished", "stage": "remediation", "key": hypothesis.id, "status": "ok",
-                "duration_ms": int((time.monotonic() - t0) * 1000), "summary": {"pr": None, "reason": "dry-run"},
+                "duration_ms": int((time.monotonic() - t0) * 1000),
+                "summary": {"pr": None, "reason": "dry-run", "fix": _fix_summary(fix)},
             })
             return
 
@@ -422,7 +447,7 @@ async def _remediate_and_pr(
         git_utils.remove_worktree(config.repo_path, worktree)
         await on_event({
             "type": "agent_finished", "stage": "remediation", "key": hypothesis.id, "status": "ok",
-            "duration_ms": int((time.monotonic() - t0) * 1000), "summary": {"pr": pr_url},
+            "duration_ms": int((time.monotonic() - t0) * 1000), "summary": {"pr": pr_url, "fix": _fix_summary(fix)},
         })
     except Exception as exc:
         console.print(f"[red]{hypothesis.id}: remediation/PR failed: {exc}[/red]")

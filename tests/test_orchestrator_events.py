@@ -79,10 +79,32 @@ async def test_run_pipeline_emits_ordered_events(monkeypatch, tmp_path):
     assert finding_events[0]["hypothesis"]["id"] == "h-1"
     assert finding_events[0]["validation"]["verdict"] == "confirmed"
 
-    # Remediation stage ran since h-1 was confirmed at high severity.
+    # Remediation stage ran since h-1 was confirmed at high severity, and its
+    # agent_finished summary carries the actual fix -- not just a status flag.
     remediation_agent_events = [e for e in events if e.get("stage") == "remediation" and e["type"] == "agent_finished"]
     assert len(remediation_agent_events) == 1
     assert remediation_agent_events[0]["status"] == "ok"
+    assert remediation_agent_events[0]["summary"]["fix"] == {"summary": "s", "files_changed": ["app.py"]}
+
+    # pr_draft gets its own visible agent lifecycle, not just a silent internal call.
+    pr_draft_events = [e for e in events if e.get("stage") == "pr_draft"]
+    assert [e["type"] for e in pr_draft_events] == ["agent_started", "agent_finished"]
+    assert pr_draft_events[1]["summary"]["title"] == "fix: sqli"
+
+    # Hypothesis stage_started carries a concurrency hint (here: unbounded,
+    # one entry point) so a client can estimate remaining time.
+    hyp_stage_started = next(e for e in events if e["type"] == "stage_started" and e["stage"] == "hypothesis")
+    assert hyp_stage_started["concurrency"] == 1  # one entry point
+
+    # ...and its own agent_finished summary lists what it actually found, not
+    # just a count -- this is what the live log shows per task.
+    hyp_agent_finished = next(e for e in events if e["type"] == "agent_finished" and e["stage"] == "hypothesis")
+    assert hyp_agent_finished["summary"]["found"] == [
+        {"id": "h-1", "title": "SQLi", "vuln_class": "CWE-89", "severity": "high"}
+    ]
+
+    validation_stage_started = next(e for e in events if e["type"] == "stage_started" and e["stage"] == "validation")
+    assert validation_stage_started["concurrency"] == config.validator_concurrency
 
 
 async def test_on_event_failure_does_not_swallow_agent_error(monkeypatch, tmp_path):

@@ -190,7 +190,7 @@ table.data-table tbody tr:hover{background:var(--card-hover)}
 
 .log{
   background:#080D18; border:1px solid var(--border); border-radius:var(--radius); padding:10px 12px;
-  font-family:var(--font-mono); font-size:11.5px; color:var(--text-muted); max-height:180px; overflow-y:auto;
+  font-family:var(--font-mono); font-size:11.5px; color:var(--text-muted); max-height:340px; overflow-y:auto;
   margin-top:10px;
 }
 .log div{padding:1px 0; white-space:pre-wrap; word-break:break-word}
@@ -255,7 +255,7 @@ const MODEL_PROFILES = {
 };
 const STAGE_ORDER_SCAN = ['code_metrics','recon','hypothesis','validation','remediation'];
 const STAGE_ORDER_TRIAGE = ['code_metrics','import','validation'];
-const STAGE_LABELS = {code_metrics:'Code metrics', recon:'Recon', hypothesis:'Hypothesis', validation:'Validation', remediation:'Remediation & PR', import:'Import'};
+const STAGE_LABELS = {code_metrics:'Code metrics', recon:'Recon', hypothesis:'Hypothesis', validation:'Validation', remediation:'Remediation & PR', import:'Import', pr_draft:'PR draft'};
 const STAGE_ICONS = {
   code_metrics:'<path d="M4 14h2v6H4zm5-6h2v12H9zm5 3h2v9h-2zm5-8h2v17h-2z" fill="currentColor"/>',
   recon:'<circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-4.5-4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
@@ -721,9 +721,11 @@ async function renderScansList(content){
    ============================================================ */
 let es = null;
 let run = null;
+let etaTimer = null;
 
 async function renderScanDetail(content, scanId){
   if (es) { es.close(); es = null; }
+  if (etaTimer) { clearInterval(etaTimer); etaTimer = null; }
   let snapshot;
   try {
     snapshot = await apiJson(`/api/scans/${scanId}`);
@@ -732,8 +734,13 @@ async function renderScanDetail(content, scanId){
     return;
   }
 
-  run = { id: scanId, mode: snapshot.mode, repo: snapshot.project_repo_path, status: snapshot.status, findingsById: new Map() };
+  run = {
+    id: scanId, mode: snapshot.mode, repo: snapshot.project_repo_path, status: snapshot.status,
+    findingsById: new Map(), startedAt: Date.now(), stageStats: {}, activeStage: null,
+  };
   renderPipelineSkeleton(content, snapshot);
+  etaTimer = setInterval(updateEta, 1000);
+  updateEta();
 
   // The SSE stream itself always replays this scan's full history first
   // (live or reconstructed-from-disk) before switching to live events, or
@@ -746,6 +753,33 @@ async function renderScanDetail(content, scanId){
   setConn(snapshot.status === 'running', snapshot.status === 'running' ? 'live' : snapshot.status);
 }
 
+function fmtDuration(ms){
+  const s = Math.max(Math.round(ms / 1000), 0);
+  if (s < 60) return `${s}s`;
+  return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
+}
+
+function truncate(s, n){
+  s = String(s || '');
+  return s.length > n ? s.slice(0, n - 1) + '…' : s;
+}
+
+function updateEta(){
+  const label = $('#etaLabel');
+  if (!label || !run) return;
+  let text = `elapsed ${fmtDuration(Date.now() - run.startedAt)}`;
+  if (run.status === 'running' && run.activeStage){
+    const stats = run.stageStats[run.activeStage];
+    if (stats && stats.durations.length){
+      const avg = stats.durations.reduce((a, b) => a + b, 0) / stats.durations.length;
+      const remaining = Math.max(stats.total - stats.done, 0);
+      const waves = Math.ceil(remaining / Math.max(stats.concurrency, 1));
+      if (waves > 0) text += ` · ~${fmtDuration(avg * waves)} left in ${STAGE_LABELS[run.activeStage] || run.activeStage} (estimate)`;
+    }
+  }
+  label.textContent = text;
+}
+
 function setConn(live, label){
   const dot = $('#connDot'), lbl = $('#connLabel');
   if (dot) dot.classList.toggle('live', live);
@@ -756,7 +790,7 @@ function stageOrder(){ return run.mode === 'scan' ? STAGE_ORDER_SCAN : STAGE_ORD
 function renderPipelineSkeleton(content, snapshot){
   const header = el('div','run-header');
   const ph = pageHeader(`${run.mode} · ${snapshot.project_name}`, run.repo);
-  ph.appendChild((() => { const c = el('span'); c.id='connWrap'; c.innerHTML = '<span class="conn-dot" id="connDot"></span><span class="conn-label" id="connLabel">connecting</span>'; return c; })());
+  ph.appendChild((() => { const c = el('span'); c.id='connWrap'; c.innerHTML = '<span class="conn-dot" id="connDot"></span><span class="conn-label" id="connLabel">connecting</span><span class="conn-label" id="etaLabel"></span>'; return c; })());
   content.appendChild(ph);
 
   const pipeline = el('div','pipeline'); pipeline.id = 'pipeline';
@@ -805,13 +839,62 @@ function ensureAgentGrid(stage){
   return grid;
 }
 
+function describeAgentSuccess(evt){
+  const s = evt.summary || {};
+  switch (evt.stage){
+    case 'recon':
+      return `Recon: ${s.entry_points} entry point(s) — stack: ${(s.languages || []).join(', ') || 'unknown'}`;
+    case 'hypothesis':
+      if (!s.found || !s.found.length) return '  no hypotheses found here';
+      return s.found.map(h => `  • [${h.severity}] ${h.title} (${h.vuln_class})`).join('\n');
+    case 'remediation': {
+      const fixLine = s.fix ? `${s.fix.summary} (files: ${s.fix.files_changed.join(', ')})` : 'no fix recorded';
+      const prLine = s.pr ? `PR: ${s.pr}` : (s.reason ? `PR skipped: ${s.reason}` : '');
+      return '  ' + [fixLine, prLine].filter(Boolean).join(' — ');
+    }
+    case 'pr_draft':
+      return `  drafted "${s.title}"`;
+    default:
+      return null;
+  }
+}
+
+function describeStageFinished(evt){
+  switch (evt.stage){
+    case 'code_metrics': {
+      const s = evt.summary || {};
+      const langs = Object.entries(s.languages || {})
+        .sort((a, b) => b[1].code_lines - a[1].code_lines)
+        .map(([name, stats]) => `${name} (${stats.code_lines})`)
+        .join(', ');
+      return `  ${s.total_files} file(s), ${s.total_code_lines} code line(s) — ${langs || 'no recognized source'}`;
+    }
+    case 'recon':
+      return (evt.entry_points || [])
+        .map(ep => `  • ${ep.id} [${ep.kind}] ${ep.file}${ep.line_start ? ':' + ep.line_start : ''} — ${ep.description}`)
+        .join('\n');
+    case 'hypothesis':
+      return `  ${(evt.hypotheses || []).length} hypothesis(es) total, going to validation`;
+    case 'import':
+      return `  ${evt.imported_count} imported, ${(evt.hypotheses || []).length} after filtering`;
+    case 'validation':
+      return `  ${evt.confirmed_count} confirmed at/above the severity threshold`;
+    default:
+      return '';
+  }
+}
+
 function handleEvent(evt){
   switch(evt.type){
     case 'run_started': break;
     case 'stage_started': {
       const node = document.getElementById(`stage-${evt.stage}`);
       if (node) node.className = 'stage-node running';
-      logLine(`▸ ${STAGE_LABELS[evt.stage] || evt.stage} started`);
+      run.activeStage = evt.stage;
+      run.stageStats[evt.stage] = { concurrency: evt.concurrency || 1, total: (evt.keys || []).length, done: 0, durations: [] };
+      const countNote = evt.keys ? ` (${evt.keys.length} task${evt.keys.length === 1 ? '' : 's'})` : '';
+      logLine(`▸ ${STAGE_LABELS[evt.stage] || evt.stage} started${countNote}`);
+      updateEta();
       break;
     }
     case 'stage_finished': {
@@ -821,7 +904,10 @@ function handleEvent(evt){
         const conn = node.nextElementSibling;
         if (conn && conn.classList.contains('stage-connector')) conn.classList.add('filled');
       }
+      if (run.activeStage === evt.stage) run.activeStage = null;
       logLine(`✓ ${STAGE_LABELS[evt.stage] || evt.stage} finished`, 'ok');
+      logLine(describeStageFinished(evt));
+      updateEta();
       break;
     }
     case 'agent_started': {
@@ -843,7 +929,15 @@ function handleEvent(evt){
         const meta = chip.querySelector('.meta');
         if (meta && evt.duration_ms !== undefined) meta.textContent = `${(evt.duration_ms/1000).toFixed(1)}s`;
       }
-      if (evt.status === 'error') logLine(`✗ ${evt.stage}/${evt.key}: ${evt.error}`, 'error');
+      const stats = run.stageStats[evt.stage];
+      if (stats){ stats.done++; if (evt.duration_ms !== undefined) stats.durations.push(evt.duration_ms); }
+      if (evt.status === 'error'){
+        logLine(`✗ ${evt.stage}/${evt.key} (${((evt.duration_ms||0)/1000).toFixed(1)}s): ${evt.error}`, 'error');
+      } else {
+        const desc = describeAgentSuccess(evt);
+        logLine(`✓ ${evt.stage}/${evt.key} (${((evt.duration_ms||0)/1000).toFixed(1)}s)` + (desc ? `\n${desc}` : ''), 'ok');
+      }
+      updateEta();
       break;
     }
     case 'finding': {
@@ -858,18 +952,27 @@ function handleEvent(evt){
         card.addEventListener('click', () => openDrawer(h, v, null, null));
         feed.prepend(card);
       }
-      logLine(`${v.verdict === 'confirmed' ? '⚠' : '·'} ${h.id} ${h.title} → ${v.verdict}`, v.verdict === 'confirmed' ? 'error' : null);
+      const detail = v.verdict === 'confirmed' ? (v.exploit_scenario || v.evidence) : (v.rejection_reason || v.evidence);
+      logLine(
+        `${v.verdict === 'confirmed' ? '⚠' : '·'} ${h.id} ${h.title} → ${v.verdict} (${v.severity})` +
+        (detail ? `\n  ${truncate(detail, 240)}` : ''),
+        v.verdict === 'confirmed' ? 'error' : null,
+      );
       break;
     }
     case 'run_finished': {
       run.status = 'finished';
       setConn(false, 'finished');
+      if (etaTimer) { clearInterval(etaTimer); etaTimer = null; }
+      updateEta();
       renderResults(evt);
       break;
     }
     case 'run_failed': {
       run.status = 'failed';
       setConn(false, 'failed');
+      if (etaTimer) { clearInterval(etaTimer); etaTimer = null; }
+      updateEta();
       logLine(`✗ run failed: ${evt.message}`, 'error');
       break;
     }
