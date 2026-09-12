@@ -592,7 +592,7 @@ async function renderProjectDetail(content, projectId){
   ['low','medium','high','critical'].forEach(s => { const o = document.createElement('option'); o.value = s; o.textContent = s; if (s === 'medium') o.selected = true; severityThreshold.appendChild(o); });
   const severityField = el('div','field'); severityField.appendChild(el('label', null, 'Severity threshold')); severityField.appendChild(severityThreshold);
 
-  const reportPathField = mkField('SARIF report path', 'text'); reportPathField.input.placeholder = '/path/to/report.sarif';
+  const reportPathField = mkField('SARIF report path', 'text'); reportPathField.input.required = false; reportPathField.input.placeholder = '/path/to/report.sarif';
   const severityFilterField = mkField('Severity filter', 'text'); severityFilterField.input.required = false; severityFilterField.input.placeholder = 'all, or critical,high';
   reportPathField.field.style.display = 'none'; severityFilterField.field.style.display = 'none';
 
@@ -625,6 +625,7 @@ async function renderProjectDetail(content, projectId){
     autoPrRow.style.display = m === 'scan' ? '' : 'none';
     reportPathField.field.style.display = m === 'triage' ? '' : 'none';
     severityFilterField.field.style.display = m === 'triage' ? '' : 'none';
+    reportPathField.input.required = m === 'triage';
     submitBtn.textContent = m === 'scan' ? 'Start scan' : 'Start triage';
   }
   scanBtn.addEventListener('click', () => setMode('scan'));
@@ -734,14 +735,15 @@ async function renderScanDetail(content, scanId){
   run = { id: scanId, mode: snapshot.mode, repo: snapshot.project_repo_path, status: snapshot.status, findingsById: new Map() };
   renderPipelineSkeleton(content, snapshot);
 
+  // The SSE stream itself always replays this scan's full history first
+  // (live or reconstructed-from-disk) before switching to live events, or
+  // closing immediately for a historical one -- so it's the only event
+  // source here. Also handling snapshot.events directly would process
+  // every event twice.
   es = new EventSource(`/api/scans/${scanId}/events`);
   es.onmessage = (msg) => handleEvent(JSON.parse(msg.data));
   es.onerror = () => { setConn(false, 'disconnected'); };
   setConn(snapshot.status === 'running', snapshot.status === 'running' ? 'live' : snapshot.status);
-
-  // Historical events (already-finished scan) replay instantly; feed them
-  // through the same handler used for a live run so the same code renders both.
-  for (const evt of snapshot.events || []) handleEvent(evt);
 }
 
 function setConn(live, label){
