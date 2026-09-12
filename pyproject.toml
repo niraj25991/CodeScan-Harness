@@ -6,8 +6,10 @@ readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "claude-agent-sdk>=0.2.0",
+    "fastapi>=0.141.1",
     "pydantic>=2.6",
     "rich>=13.7",
+    "uvicorn>=0.52.4",
 ]
 
 [project.scripts]

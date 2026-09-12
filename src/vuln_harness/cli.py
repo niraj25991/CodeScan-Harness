@@ -147,6 +147,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Where run state/logs/reports are written, relative to the repo (default: .vuln-harness)",
     )
 
+    web = subparsers.add_parser(
+        "web", help="Start the local web UI: run scan/triage from a browser with a live progress view"
+    )
+    web.add_argument("--host", default="127.0.0.1", help="Bind address (default: 127.0.0.1 — localhost only)")
+    web.add_argument("--port", type=int, default=8420, help="Port (default: 8420)")
+    web.add_argument("--no-open", action="store_true", help="Don't auto-open a browser tab")
+
     return parser
 
 
@@ -218,12 +225,37 @@ def _run_triage(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_web(args: argparse.Namespace) -> int:
+    problems = _check_prereqs()
+    if problems:
+        for p in problems:
+            print(f"error: {p}", file=sys.stderr)
+        return 2
+
+    import uvicorn
+
+    from .web.app import create_app
+
+    url = f"http://{args.host}:{args.port}"
+    print(f"vuln-harness web UI: {url}  (Ctrl+C to stop)", file=sys.stderr)
+    if not args.no_open:
+        import threading
+        import webbrowser
+
+        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+
+    uvicorn.run(create_app(), host=args.host, port=args.port, log_level="warning")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         if args.command == "scan":
             return _run_scan(args)
-        return _run_triage(args)
+        if args.command == "triage":
+            return _run_triage(args)
+        return _run_web(args)
     except KeyboardInterrupt:
         print("\ninterrupted", file=sys.stderr)
         return 130

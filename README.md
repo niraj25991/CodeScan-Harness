@@ -108,6 +108,31 @@ because it's a tool-agnostic standard — the same parser works for Semgrep,
 CodeQL, Snyk Code, Fortify, etc. Checkmarx can export SARIF via its CLI/API
 alongside its native format.
 
+## Web UI
+
+`vuln-harness web` starts a local server and opens a browser tab where you can
+kick off a scan or triage run and watch it happen — the pipeline stages light
+up as they run, hypothesis/validation agents appear as a live grid of chips
+(one per entry point / finding) animating pending → running → done
+independently as each one finishes, and confirmed/rejected findings stream in
+as soon as they're validated. It's driving the exact same orchestrator as the
+CLI — nothing about the pipeline itself is different, this just watches it.
+
+```bash
+uv run vuln-harness web
+# → http://127.0.0.1:8420, opens automatically
+```
+
+Once a run finishes, the same page becomes the results view: KPI summary, cost
+by stage, and a sortable/filterable findings table with a detail drawer per
+finding (path trace, exploitation steps + remediation guidance, or the
+mitigated/not-reachable reasoning for a rejected one).
+
+Localhost-only for now, no auth — same trust model as any local dev server.
+It can trigger real git branches/commits and Bash-executing remediation
+agents, so don't bind `--host` to anything other than `127.0.0.1` on a
+machine you don't fully trust.
+
 ## Model selection
 
 Each stage uses a different model by default (`--profile balanced`), chosen by how much
@@ -175,8 +200,8 @@ Output for a run lands in `<repo>/.vuln-harness/runs/<timestamp>/`:
 
 ```
 src/vuln_harness/
-  cli.py             # argparse entrypoint: `scan` and `triage` subcommands
-  orchestrator.py    # drives the stages, concurrency, error handling
+  cli.py             # argparse entrypoint: `scan`, `triage`, and `web` subcommands
+  orchestrator.py    # drives the stages, concurrency, error handling, on_event progress hook
   config.py          # RunConfig + MODEL_PROFILES (economy/balanced/thorough)
   models.py          # Pydantic schemas passed between stages
   state.py           # incremental JSON persistence of a run
@@ -186,6 +211,9 @@ src/vuln_harness/
   git_utils.py        # worktree/branch/commit/push/gh — deterministic, no agent involved
   importers/
     sarif.py           # parses a SARIF report (Checkmarx, Semgrep, CodeQL, ...) -> Hypothesis list
+  web/
+    app.py             # FastAPI app: POST /api/scan|triage, GET /api/runs/{id}/events (SSE)
+    static/index.html   # the live progress view + results dashboard (no build step, vanilla JS)
   agents/
     base.py            # shared run_structured_agent() wrapper around claude-agent-sdk
     recon.py            # Stage 1 (scan only)
