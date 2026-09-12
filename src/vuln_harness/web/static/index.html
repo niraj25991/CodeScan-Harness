@@ -26,73 +26,106 @@ body{
   font-size:14px; line-height:1.5; -webkit-font-smoothing:antialiased;
 }
 code,.mono{font-family:var(--font-mono)}
-a{color:var(--accent)}
+a{color:var(--accent); text-decoration:none}
+a:hover{text-decoration:underline}
 button{font-family:inherit}
+h1,h2,h3{text-wrap:balance}
 
-/* ---------- layout ---------- */
+/* ---------- top nav ---------- */
 header{
-  height:var(--header-h); display:flex; align-items:center; gap:12px; padding:0 20px;
+  height:var(--header-h); display:flex; align-items:center; gap:8px; padding:0 20px;
   background:var(--bg-elevated); border-bottom:1px solid var(--border); position:sticky; top:0; z-index:10;
 }
-.wordmark{font-family:var(--font-mono); font-weight:600; font-size:15px; letter-spacing:-.01em}
+.wordmark{font-family:var(--font-mono); font-weight:600; font-size:15px; letter-spacing:-.01em; margin-right:18px; flex-shrink:0}
 .wordmark .dim{color:var(--text-faint)}
+nav.primary-nav{display:flex; gap:2px}
+nav.primary-nav a{
+  color:var(--text-muted); font-size:13px; font-weight:500; padding:7px 12px; border-radius:var(--radius-sm);
+  transition:background .15s, color .15s;
+}
+nav.primary-nav a:hover{color:var(--text); text-decoration:none}
+nav.primary-nav a.active{color:var(--accent); background:var(--accent-bg)}
 .header-spacer{flex:1}
 .conn-dot{width:7px;height:7px;border-radius:50%;background:var(--status-pending);display:inline-block;margin-right:6px}
 .conn-dot.live{background:var(--status-done); box-shadow:0 0 0 3px var(--accent-bg)}
-.conn-label{font-size:12px;color:var(--text-muted)}
+.conn-label{font-size:12px;color:var(--text-muted); margin-right:16px}
+.user-menu{font-size:12.5px; color:var(--text-muted); display:flex; align-items:center; gap:10px}
+.user-menu button{background:none; border:1px solid var(--border); color:var(--text-muted); padding:5px 10px; border-radius:var(--radius-sm); cursor:pointer; font-size:12px}
+.user-menu button:hover{color:var(--text); border-color:var(--text-faint)}
 
-.shell{display:grid; grid-template-columns:300px 1fr; min-height:calc(100vh - var(--header-h))}
-@media (max-width: 860px){ .shell{grid-template-columns:1fr} .sidebar{border-right:none;border-bottom:1px solid var(--border)} }
+.page{max-width:1180px; margin:0 auto; padding:28px 24px 64px}
+.page-header{display:flex; align-items:baseline; justify-content:space-between; gap:16px; margin-bottom:20px; flex-wrap:wrap}
+.page-header h1{font-size:19px; margin:0; font-weight:600}
+.page-header .sub{color:var(--text-muted); font-size:13px; margin-top:4px}
 
-.sidebar{
-  background:var(--bg-elevated); border-right:1px solid var(--border);
-  padding:20px; display:flex; flex-direction:column; gap:16px;
-}
-.main{padding:20px 24px 48px; min-width:0}
-
-/* ---------- form controls ---------- */
-.field{display:flex; flex-direction:column; gap:6px}
-.field label{font-size:12px; color:var(--text-muted); font-weight:500}
-.field input[type=text], .field select{
-  background:var(--card); border:1px solid var(--border); color:var(--text);
-  border-radius:var(--radius-sm); padding:8px 10px; font-size:13px; font-family:var(--font-mono);
-  outline:none; width:100%;
-}
-.field select{font-family:var(--font-sans)}
-.field input:focus, .field select:focus{border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-bg)}
-.mode-toggle{display:flex; background:var(--card); border:1px solid var(--border); border-radius:var(--radius-sm); padding:3px}
-.mode-toggle button{
-  flex:1; background:none; border:none; color:var(--text-muted); padding:7px 0; font-size:13px; font-weight:500;
-  border-radius:3px; cursor:pointer; transition:background .15s, color .15s;
-}
-.mode-toggle button.active{background:var(--accent-bg); color:var(--accent)}
-.row2{display:grid; grid-template-columns:1fr 1fr; gap:10px}
-.checkbox-row{display:flex; align-items:center; gap:8px; font-size:13px; color:var(--text-muted)}
-.checkbox-row input{accent-color:var(--accent)}
-.model-preview{font-family:var(--font-mono); font-size:11.5px; color:var(--text-faint); line-height:1.7; background:var(--card); border:1px solid var(--border); border-radius:var(--radius-sm); padding:8px 10px}
-.model-preview b{color:var(--text-muted); font-weight:500}
+/* ---------- buttons / forms ---------- */
 .btn-primary{
   background:var(--accent); color:#06231C; border:none; border-radius:var(--radius-sm);
-  padding:10px 14px; font-size:13.5px; font-weight:600; cursor:pointer; transition:background .15s, transform .1s;
+  padding:9px 16px; font-size:13.5px; font-weight:600; cursor:pointer; transition:background .15s, transform .1s;
 }
 .btn-primary:hover{background:var(--accent-strong)}
 .btn-primary:active{transform:scale(.98)}
 .btn-primary:disabled{opacity:.5; cursor:not-allowed}
-.error-msg{color:var(--sev-critical); font-size:12.5px; display:none}
-.recent-runs{display:flex; flex-direction:column; gap:4px; margin-top:auto}
-.recent-runs h4{font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--text-faint); margin:0 0 6px}
-.run-pill{
-  display:flex; align-items:center; gap:8px; padding:7px 8px; border-radius:var(--radius-sm);
-  cursor:pointer; font-size:12px; color:var(--text-muted);
+.btn-secondary{
+  background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:var(--radius-sm);
+  padding:9px 16px; font-size:13.5px; font-weight:500; cursor:pointer;
 }
-.run-pill:hover{background:var(--card-hover)}
-.run-pill .dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
-.run-pill .path{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:var(--font-mono)}
-
-/* ---------- pipeline visualization ---------- */
+.btn-secondary:hover{background:var(--card-hover)}
+.field{display:flex; flex-direction:column; gap:6px}
+.field label{font-size:12px; color:var(--text-muted); font-weight:500}
+.field input[type=text], .field input[type=password], .field select{
+  background:var(--card); border:1px solid var(--border); color:var(--text);
+  border-radius:var(--radius-sm); padding:9px 11px; font-size:13px; font-family:var(--font-mono);
+  outline:none; width:100%;
+}
+.field select{font-family:var(--font-sans)}
+.field input:focus, .field select:focus{border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-bg)}
+.row2{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+.checkbox-row{display:flex; align-items:center; gap:8px; font-size:13px; color:var(--text-muted)}
+.checkbox-row input{accent-color:var(--accent)}
+.mode-toggle{display:flex; background:var(--card); border:1px solid var(--border); border-radius:var(--radius-sm); padding:3px; width:fit-content}
+.mode-toggle button{
+  background:none; border:none; color:var(--text-muted); padding:7px 16px; font-size:13px; font-weight:500;
+  border-radius:3px; cursor:pointer; transition:background .15s, color .15s;
+}
+.mode-toggle button.active{background:var(--accent-bg); color:var(--accent)}
+.model-preview{font-family:var(--font-mono); font-size:11.5px; color:var(--text-faint); line-height:1.7; background:var(--card); border:1px solid var(--border); border-radius:var(--radius-sm); padding:8px 10px}
+.model-preview b{color:var(--text-muted); font-weight:500}
+.error-msg{color:var(--sev-critical); font-size:12.5px}
+.card-panel{background:var(--card); border:1px solid var(--border); border-radius:var(--radius); padding:20px}
 .empty-state{color:var(--text-faint); font-size:13.5px; padding:40px 0; text-align:center}
-.run-header{display:flex; align-items:baseline; gap:10px; margin-bottom:18px; flex-wrap:wrap}
-.run-header h2{font-size:16px; margin:0; font-family:var(--font-mono); font-weight:600}
+
+/* ---------- login ---------- */
+.auth-shell{min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px}
+.auth-card{width:100%; max-width:360px; background:var(--card); border:1px solid var(--border); border-radius:var(--radius); padding:32px}
+.auth-card .wordmark{font-size:19px; margin:0 0 4px; display:block}
+.auth-card .tagline{color:var(--text-muted); font-size:12.5px; margin-bottom:24px}
+.auth-card form{display:flex; flex-direction:column; gap:14px}
+.auth-card .btn-primary{margin-top:6px; width:100%}
+
+/* ---------- data tables (projects / scans / findings) ---------- */
+table.data-table{width:100%; border-collapse:collapse; font-size:13px}
+table.data-table th{
+  text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.03em; color:var(--text-faint);
+  padding:8px 10px; border-bottom:1px solid var(--border); white-space:nowrap;
+}
+table.data-table th.sortable{cursor:pointer; user-select:none}
+table.data-table th.sortable:hover{color:var(--text-muted)}
+table.data-table td{padding:0 10px; border-bottom:1px solid var(--border); height:var(--row-h); vertical-align:middle}
+table.data-table tbody tr{cursor:pointer; transition:background .12s}
+table.data-table tbody tr:hover{background:var(--card-hover)}
+.cell-id{font-family:var(--font-mono); color:var(--text-faint); font-size:12px}
+.cell-title{max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.cell-path{font-family:var(--font-mono); font-size:12px; color:var(--text-muted); max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.filter-bar{display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:16px 0}
+.chip-filter{
+  background:var(--card); border:1px solid var(--border); color:var(--text-muted); font-size:12px;
+  padding:5px 10px; border-radius:100px; cursor:pointer; transition:all .15s;
+}
+.chip-filter.active{background:var(--accent-bg); border-color:var(--accent); color:var(--accent)}
+.search-input{background:var(--card); border:1px solid var(--border); border-radius:100px; padding:6px 12px; color:var(--text); font-size:12.5px; flex:1; min-width:160px; max-width:280px}
+
+/* ---------- badges ---------- */
 .badge{
   display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:600; padding:3px 8px;
   border-radius:100px; text-transform:uppercase; letter-spacing:.03em;
@@ -100,7 +133,24 @@ header{
 .badge-status-running{background:rgba(76,141,255,.14); color:var(--status-running)}
 .badge-status-finished{background:var(--accent-bg); color:var(--accent)}
 .badge-status-failed{background:rgba(245,69,92,.14); color:var(--sev-critical)}
+.badge-sev, .badge-verdict{font-size:10.5px; font-weight:700; padding:2px 7px; border-radius:100px; text-transform:uppercase; letter-spacing:.02em; white-space:nowrap; display:inline-flex; align-items:center; gap:4px}
+.badge-sev::before, .badge-verdict::before{content:''; width:6px; height:6px; border-radius:50%; display:inline-block}
+.sev-critical{color:var(--sev-critical); background:rgba(245,69,92,.12)} .sev-critical::before{background:var(--sev-critical)}
+.sev-high{color:var(--sev-high); background:rgba(245,137,59,.12)} .sev-high::before{background:var(--sev-high)}
+.sev-medium{color:var(--sev-medium); background:rgba(239,201,76,.12)} .sev-medium::before{background:var(--sev-medium)}
+.sev-low{color:var(--sev-low); background:rgba(108,143,224,.12)} .sev-low::before{background:var(--sev-low)}
+.verdict-confirmed{color:var(--verdict-confirmed); background:rgba(245,69,92,.12)} .verdict-confirmed::before{background:var(--verdict-confirmed)}
+.verdict-rejected{color:var(--verdict-rejected); background:var(--accent-bg)} .verdict-rejected::before{background:var(--verdict-rejected)}
+.verdict-needs_more_info{color:var(--verdict-inconclusive); background:rgba(239,201,76,.12)} .verdict-needs_more_info::before{background:var(--verdict-inconclusive)}
 
+/* ---------- KPI cards ---------- */
+.kpi-row{display:grid; grid-template-columns:repeat(auto-fit, minmax(140px,1fr)); gap:10px; margin:18px 0}
+.kpi-card{background:var(--card); border:1px solid var(--border); border-radius:var(--radius); padding:14px 16px}
+.kpi-card .kpi-value{font-family:var(--font-mono); font-size:22px; font-weight:600}
+.kpi-card .kpi-label{font-size:11.5px; color:var(--text-muted); margin-top:2px}
+
+/* ---------- pipeline visualization (scan detail) ---------- */
+.section-title{font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--text-faint); margin:22px 0 10px; font-weight:600}
 .pipeline{display:flex; align-items:flex-start; gap:0; margin:20px 0 28px; overflow-x:auto; padding-bottom:4px}
 .stage-node{display:flex; flex-direction:column; align-items:center; min-width:104px; position:relative}
 .stage-circle{
@@ -124,8 +174,6 @@ header{
 @keyframes pulse-ring{0%{transform:scale(.9); opacity:.6} 100%{transform:scale(1.35); opacity:0}}
 @keyframes fade-in-up{from{opacity:0; transform:translateY(8px)} to{opacity:1; transform:translateY(0)}}
 
-/* ---------- agent grid ---------- */
-.section-title{font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--text-faint); margin:22px 0 10px; font-weight:600}
 .agent-grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:8px}
 .agent-chip{
   background:var(--card); border:1px solid var(--border); border-radius:var(--radius-sm); padding:9px 10px;
@@ -140,7 +188,6 @@ header{
 .agent-chip.ok .label, .agent-chip.error .label{color:var(--text)}
 .agent-chip .meta{font-size:10.5px; color:var(--text-faint); font-family:var(--font-mono); flex-shrink:0}
 
-/* ---------- live log ---------- */
 .log{
   background:#080D18; border:1px solid var(--border); border-radius:var(--radius); padding:10px 12px;
   font-family:var(--font-mono); font-size:11.5px; color:var(--text-muted); max-height:180px; overflow-y:auto;
@@ -150,7 +197,6 @@ header{
 .log .lvl-error{color:var(--sev-critical)}
 .log .lvl-ok{color:var(--accent)}
 
-/* ---------- findings feed / table ---------- */
 .finding-feed{display:flex; flex-direction:column; gap:6px; margin-top:10px}
 .finding-card{
   background:var(--card); border:1px solid var(--border); border-radius:var(--radius-sm); padding:9px 12px;
@@ -158,40 +204,11 @@ header{
 }
 .finding-card:hover{background:var(--card-hover)}
 .finding-card .title{flex:1; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-.badge-sev, .badge-verdict{font-size:10.5px; font-weight:700; padding:2px 7px; border-radius:100px; text-transform:uppercase; letter-spacing:.02em; white-space:nowrap; display:inline-flex; align-items:center; gap:4px}
-.badge-sev::before, .badge-verdict::before{content:''; width:6px; height:6px; border-radius:50%; display:inline-block}
-.sev-critical{color:var(--sev-critical); background:rgba(245,69,92,.12)} .sev-critical::before{background:var(--sev-critical)}
-.sev-high{color:var(--sev-high); background:rgba(245,137,59,.12)} .sev-high::before{background:var(--sev-high)}
-.sev-medium{color:var(--sev-medium); background:rgba(239,201,76,.12)} .sev-medium::before{background:var(--sev-medium)}
-.sev-low{color:var(--sev-low); background:rgba(108,143,224,.12)} .sev-low::before{background:var(--sev-low)}
-.verdict-confirmed{color:var(--verdict-confirmed); background:rgba(245,69,92,.12)} .verdict-confirmed::before{background:var(--verdict-confirmed)}
-.verdict-rejected{color:var(--verdict-rejected); background:var(--accent-bg)} .verdict-rejected::before{background:var(--verdict-rejected)}
-.verdict-needs_more_info{color:var(--verdict-inconclusive); background:rgba(239,201,76,.12)} .verdict-needs_more_info::before{background:var(--verdict-inconclusive)}
 
-/* ---------- KPI + results ---------- */
-.kpi-row{display:grid; grid-template-columns:repeat(auto-fit, minmax(140px,1fr)); gap:10px; margin:18px 0}
-.kpi-card{background:var(--card); border:1px solid var(--border); border-radius:var(--radius); padding:14px 16px}
-.kpi-card .kpi-value{font-family:var(--font-mono); font-size:22px; font-weight:600}
-.kpi-card .kpi-label{font-size:11.5px; color:var(--text-muted); margin-top:2px}
-
-table.findings{width:100%; border-collapse:collapse; font-size:13px; margin-top:8px}
-table.findings th{
-  text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.03em; color:var(--text-faint);
-  padding:8px 10px; border-bottom:1px solid var(--border); cursor:pointer; user-select:none; white-space:nowrap;
-}
-table.findings th:hover{color:var(--text-muted)}
-table.findings td{padding:0 10px; border-bottom:1px solid var(--border); height:var(--row-h); vertical-align:middle}
-table.findings tbody tr{cursor:pointer; transition:background .12s}
-table.findings tbody tr:hover{background:var(--card-hover)}
-.cell-id{font-family:var(--font-mono); color:var(--text-faint); font-size:12px}
-.cell-title{max-width:280px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-.filter-bar{display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:16px}
-.chip-filter{
-  background:var(--card); border:1px solid var(--border); color:var(--text-muted); font-size:12px;
-  padding:5px 10px; border-radius:100px; cursor:pointer; transition:all .15s;
-}
-.chip-filter.active{background:var(--accent-bg); border-color:var(--accent); color:var(--accent)}
-.search-input{background:var(--card); border:1px solid var(--border); border-radius:100px; padding:6px 12px; color:var(--text); font-size:12.5px; flex:1; min-width:160px; max-width:280px}
+.usage-bars{display:flex; flex-direction:column; gap:8px; margin-top:8px}
+.usage-bar-row{display:grid; grid-template-columns:110px 1fr 70px; align-items:center; gap:10px; font-size:12px}
+.usage-bar-track{background:var(--card); border-radius:4px; height:10px; overflow:hidden}
+.usage-bar-fill{height:100%; background:var(--accent); transform:scaleX(0); transform-origin:left; transition:transform .5s ease-out; border-radius:4px}
 
 /* ---------- detail drawer ---------- */
 .overlay{position:fixed; inset:0; background:rgba(4,7,14,.55); z-index:20; display:none}
@@ -208,18 +225,13 @@ table.findings tbody tr:hover{background:var(--card-hover)}
 .drawer .kv{font-size:12.5px; color:var(--text-muted); margin:4px 0}
 .drawer .kv b{color:var(--text); font-weight:500}
 .drawer h4{font-size:12px; text-transform:uppercase; letter-spacing:.03em; color:var(--text-faint); margin:20px 0 8px}
-.path-step{display:flex; gap:10px; padding:8px 0; border-left:2px solid var(--border); padding-left:14px; margin-left:5px; position:relative}
+.path-step{display:flex; flex-direction:column; gap:2px; padding:8px 0; border-left:2px solid var(--border); padding-left:14px; margin-left:5px; position:relative}
 .path-step::before{content:''; position:absolute; left:-6px; top:12px; width:9px; height:9px; border-radius:50%; background:var(--accent)}
 .path-step .loc{font-family:var(--font-mono); font-size:11.5px; color:var(--accent)}
-.path-step .note{font-size:12.5px; color:var(--text-muted); margin-top:2px}
+.path-step .note{font-size:12.5px; color:var(--text-muted)}
 .callout{background:var(--card); border:1px solid var(--border); border-radius:var(--radius-sm); padding:10px 12px; font-size:13px; color:var(--text-muted); line-height:1.6}
 .callout.danger{border-color:rgba(245,69,92,.35)}
 .callout.safe{border-color:rgba(43,212,166,.35)}
-
-.usage-bars{display:flex; flex-direction:column; gap:8px; margin-top:8px}
-.usage-bar-row{display:grid; grid-template-columns:110px 1fr 70px; align-items:center; gap:10px; font-size:12px}
-.usage-bar-track{background:var(--card); border-radius:4px; height:10px; overflow:hidden}
-.usage-bar-fill{height:100%; background:var(--accent); transform:scaleX(0); transform-origin:left; transition:transform .5s ease-out; border-radius:4px}
 
 @media (prefers-reduced-motion: reduce){
   *{animation-duration:.001s !important; transition-duration:.001s !important}
@@ -227,86 +239,15 @@ table.findings tbody tr:hover{background:var(--card-hover)}
 </style>
 </head>
 <body>
-
-<header>
-  <div class="wordmark">vuln<span class="dim">-harness</span></div>
-  <div class="header-spacer"></div>
-  <span class="conn-dot" id="connDot"></span><span class="conn-label" id="connLabel">idle</span>
-</header>
-
-<div class="shell">
-  <aside class="sidebar">
-    <div class="mode-toggle">
-      <button id="modeScanBtn" class="active">Scan</button>
-      <button id="modeTriageBtn">Triage</button>
-    </div>
-
-    <div class="field">
-      <label>Repository path</label>
-      <input type="text" id="repoInput" placeholder="/path/to/target-repo">
-    </div>
-
-    <div id="triageFields" style="display:none">
-      <div class="field" style="margin-bottom:16px">
-        <label>SARIF report path</label>
-        <input type="text" id="reportInput" placeholder="/path/to/report.sarif">
-      </div>
-      <div class="field" style="margin-bottom:16px">
-        <label>Severity filter (optional)</label>
-        <input type="text" id="severityFilterInput" placeholder="all, or critical,high">
-      </div>
-    </div>
-
-    <div id="scanFields">
-      <div class="row2" style="margin-bottom:16px">
-        <div class="field">
-          <label>Severity threshold</label>
-          <select id="severityThreshold">
-            <option value="low">Low</option>
-            <option value="medium" selected>Medium</option>
-            <option value="high">High</option>
-            <option value="critical">Critical</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>Max hyp./entry</label>
-          <input type="text" id="maxHyp" value="3">
-        </div>
-      </div>
-      <div class="checkbox-row" style="margin-bottom:16px">
-        <input type="checkbox" id="autoPr">
-        <label for="autoPr">--auto-pr (push branches, open real PRs)</label>
-      </div>
-    </div>
-
-    <div class="field">
-      <label>Model profile</label>
-      <select id="profileSelect">
-        <option value="economy">economy</option>
-        <option value="balanced" selected>balanced</option>
-        <option value="thorough">thorough</option>
-      </select>
-    </div>
-    <div class="model-preview" id="modelPreview"></div>
-
-    <button class="btn-primary" id="startBtn">Start scan</button>
-    <div class="error-msg" id="errorMsg"></div>
-
-    <div class="recent-runs">
-      <h4>Recent runs</h4>
-      <div id="recentRunsList"></div>
-    </div>
-  </aside>
-
-  <main class="main" id="main">
-    <div class="empty-state">No run yet — configure one on the left and start it.</div>
-  </main>
-</div>
+<div id="app"></div>
 
 <div class="overlay" id="overlay"></div>
 <div class="drawer" id="drawer"></div>
 
 <script>
+/* ============================================================
+   Constants
+   ============================================================ */
 const MODEL_PROFILES = {
   economy:  {recon:'haiku', hypothesis:'haiku', validator:'sonnet', remediation:'sonnet', pr_draft:'haiku'},
   balanced: {recon:'sonnet', hypothesis:'haiku', validator:'sonnet', remediation:'sonnet', pr_draft:'haiku'},
@@ -324,99 +265,466 @@ const STAGE_ICONS = {
   import:'<path d="M12 3v12m0 0l-4-4m4 4l4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/><path d="M5 19h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
 };
 
-let mode = 'scan';
-let es = null;
-let run = null; // { id, mode, status, stageEl:{}, agentGridEl:{}, findings:Map, logEl, ... }
-
 const $ = (sel, root=document) => root.querySelector(sel);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const fmtTime = (ts) => ts ? new Date(ts * 1000).toLocaleString() : '—';
 
-function updateModelPreview(){
-  const p = MODEL_PROFILES[$('#profileSelect').value];
-  $('#modelPreview').innerHTML = Object.entries(p).map(([k,v]) => `<b>${k}</b>: ${v}`).join('<br>');
+/* ============================================================
+   API helper — redirects to login on 401
+   ============================================================ */
+async function apiFetch(url, opts={}){
+  const res = await fetch(url, { credentials:'same-origin', headers: opts.body ? {'Content-Type':'application/json'} : {}, ...opts });
+  if (res.status === 401){ navigate('#/login'); throw new Error('not authenticated'); }
+  return res;
 }
-$('#profileSelect').addEventListener('change', updateModelPreview);
-updateModelPreview();
-
-$('#modeScanBtn').addEventListener('click', () => setMode('scan'));
-$('#modeTriageBtn').addEventListener('click', () => setMode('triage'));
-function setMode(m){
-  mode = m;
-  $('#modeScanBtn').classList.toggle('active', m === 'scan');
-  $('#modeTriageBtn').classList.toggle('active', m === 'triage');
-  $('#scanFields').style.display = m === 'scan' ? '' : 'none';
-  $('#triageFields').style.display = m === 'triage' ? '' : 'none';
-  $('#startBtn').textContent = m === 'scan' ? 'Start scan' : 'Start triage';
+async function apiJson(url, opts={}){
+  const res = await apiFetch(url, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(data.detail || `request failed (${res.status})`, res.status);
+  return data;
 }
+class ApiError extends Error { constructor(msg, status){ super(msg); this.status = status; } }
 
-$('#startBtn').addEventListener('click', startRun);
+/* ============================================================
+   Router
+   ============================================================ */
+let currentUser = null;
 
-async function startRun(){
-  $('#errorMsg').style.display = 'none';
-  const repo = $('#repoInput').value.trim();
-  if (!repo){ showError('Repository path is required.'); return; }
+function navigate(hash){ if (location.hash !== hash) location.hash = hash; else route(); }
 
-  const modelBody = { profile: $('#profileSelect').value };
-  let url, body;
-  if (mode === 'scan'){
-    url = '/api/scan';
-    body = { ...modelBody, repo, severity_threshold: $('#severityThreshold').value,
-      max_hypotheses_per_entry_point: parseInt($('#maxHyp').value || '3', 10),
-      auto_pr: $('#autoPr').checked };
-  } else {
-    const report_path = $('#reportInput').value.trim();
-    if (!report_path){ showError('SARIF report path is required.'); return; }
-    const sevRaw = $('#severityFilterInput').value.trim();
-    const severity_filter = (!sevRaw || sevRaw.toLowerCase() === 'all') ? null : sevRaw.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-    url = '/api/triage';
-    body = { ...modelBody, repo, report_path, severity_filter };
+async function route(){
+  const hash = location.hash || '#/dashboard';
+  const app = $('#app');
+
+  if (hash === '#/login'){
+    app.innerHTML = '';
+    app.appendChild(await renderLogin());
+    return;
   }
 
-  $('#startBtn').disabled = true;
+  // Every other route requires a session.
   try {
-    const res = await fetch(url, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
-    const data = await res.json();
-    if (!res.ok){ showError(data.detail || 'Failed to start run.'); return; }
-    attachRun(data.run_id, mode, repo);
-  } catch (e){
-    showError(String(e));
-  } finally {
-    $('#startBtn').disabled = false;
+    const me = await apiJson('/api/auth/me');
+    currentUser = me.username;
+  } catch (e) {
+    return; // apiJson already redirected to #/login on 401
+  }
+
+  app.innerHTML = '';
+  app.appendChild(renderShell(hash));
+  const content = $('#pageContent');
+
+  const projectMatch = hash.match(/^#\/projects\/(\d+)$/);
+  const scanMatch = hash.match(/^#\/scans\/([\w-]+)$/);
+
+  if (hash === '#/dashboard') await renderDashboard(content);
+  else if (hash === '#/projects') await renderProjects(content);
+  else if (projectMatch) await renderProjectDetail(content, parseInt(projectMatch[1], 10));
+  else if (hash === '#/scans') await renderScansList(content);
+  else if (scanMatch) await renderScanDetail(content, scanMatch[1]);
+  else await renderDashboard(content);
+}
+window.addEventListener('hashchange', route);
+window.addEventListener('DOMContentLoaded', route);
+
+/* ============================================================
+   Shell (nav header, present on every authenticated page)
+   ============================================================ */
+function renderShell(activeHash){
+  const wrap = el('div');
+  const header = el('header');
+  header.appendChild(el('div','wordmark', null));
+  header.querySelector('.wordmark').innerHTML = 'vuln<span class="dim">-harness</span>';
+
+  const nav = el('nav','primary-nav');
+  [['#/dashboard','Dashboard'], ['#/projects','Projects'], ['#/scans','Scans']].forEach(([href, label]) => {
+    const a = el('a', null, label); a.href = href;
+    if (activeHash === href || (href === '#/projects' && activeHash.startsWith('#/projects/'))
+        || (href === '#/scans' && activeHash.startsWith('#/scans/'))) a.classList.add('active');
+    nav.appendChild(a);
+  });
+  header.appendChild(nav);
+  header.appendChild(el('div','header-spacer'));
+
+  const userMenu = el('div','user-menu');
+  userMenu.appendChild(el('span', null, currentUser || ''));
+  const logoutBtn = el('button', null, 'Log out');
+  logoutBtn.addEventListener('click', async () => { await apiFetch('/api/auth/logout', {method:'POST'}); navigate('#/login'); });
+  userMenu.appendChild(logoutBtn);
+  header.appendChild(userMenu);
+
+  wrap.appendChild(header);
+  const page = el('div','page'); page.id = 'pageContent';
+  wrap.appendChild(page);
+  return wrap;
+}
+
+function pageHeader(title, sub, actionsEl){
+  const h = el('div','page-header');
+  const left = el('div');
+  left.appendChild(el('h1', null, title));
+  if (sub) left.appendChild(el('div','sub', sub));
+  h.appendChild(left);
+  if (actionsEl) h.appendChild(actionsEl);
+  return h;
+}
+
+/* ============================================================
+   Login / first-run setup
+   ============================================================ */
+async function renderLogin(){
+  const shell = el('div','auth-shell');
+  const card = el('div','auth-card');
+  shell.appendChild(card);
+
+  let setupRequired = false;
+  try {
+    const status = await (await fetch('/api/auth/status')).json();
+    setupRequired = status.setup_required;
+  } catch (e) { /* server not reachable; fall through to login form */ }
+
+  const wordmark = el('div','wordmark'); wordmark.innerHTML = 'vuln<span class="dim">-harness</span>';
+  card.appendChild(wordmark);
+  card.appendChild(el('div','tagline', setupRequired ? 'Create the admin account to get started.' : 'Sign in to continue.'));
+
+  const form = el('form');
+  const username = mkField('Username', 'text', 'username');
+  const password = mkField('Password', 'password', 'current-password');
+  form.appendChild(username.field);
+  form.appendChild(password.field);
+  let confirm;
+  if (setupRequired){
+    confirm = mkField('Confirm password', 'password', 'new-password');
+    form.appendChild(confirm.field);
+  }
+  const err = el('div','error-msg'); err.style.display = 'none';
+  form.appendChild(err);
+  const submitBtn = el('button','btn-primary', setupRequired ? 'Create account' : 'Sign in');
+  submitBtn.type = 'submit';
+  form.appendChild(submitBtn);
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err.style.display = 'none';
+    if (setupRequired && password.input.value !== confirm.input.value){
+      err.textContent = 'Passwords do not match.'; err.style.display = 'block'; return;
+    }
+    submitBtn.disabled = true;
+    try {
+      const path = setupRequired ? '/api/auth/setup' : '/api/auth/login';
+      await apiJsonNoRedirect(path, { method:'POST', body: JSON.stringify({username: username.input.value, password: password.input.value}) });
+      navigate('#/dashboard');
+    } catch (ex) {
+      err.textContent = ex.message || 'Something went wrong.'; err.style.display = 'block';
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  card.appendChild(form);
+  return shell;
+}
+async function apiJsonNoRedirect(url, opts){
+  const res = await fetch(url, { credentials:'same-origin', headers:{'Content-Type':'application/json'}, ...opts });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || `request failed (${res.status})`);
+  return data;
+}
+function mkField(label, type, autocomplete){
+  const field = el('div','field');
+  field.appendChild(el('label', null, label));
+  const input = document.createElement('input');
+  input.type = type; input.autocomplete = autocomplete; input.required = true;
+  field.appendChild(input);
+  return { field, input };
+}
+
+/* ============================================================
+   Dashboard
+   ============================================================ */
+async function renderDashboard(content){
+  const [projects, scans] = await Promise.all([apiJson('/api/projects'), apiJson('/api/scans')]);
+  content.appendChild(pageHeader('Dashboard', `${projects.length} project(s) · ${scans.length} scan(s) total`));
+
+  const running = scans.filter(s => s.status === 'running').length;
+  const confirmedTotal = scans.reduce((sum, s) => sum + (s.summary ? s.summary.confirmed || 0 : 0), 0);
+  const costTotal = scans.reduce((sum, s) => sum + (s.summary && s.summary.cost_usd ? s.summary.cost_usd : 0), 0);
+  const kpiRow = el('div','kpi-row');
+  [['Projects', projects.length], ['Scans', scans.length], ['Running now', running], ['Confirmed findings', confirmedTotal], ['Total cost', `$${costTotal.toFixed(4)}`]]
+    .forEach(([label, value]) => {
+      const card = el('div','kpi-card');
+      card.appendChild(el('div','kpi-value', String(value)));
+      card.appendChild(el('div','kpi-label', label));
+      kpiRow.appendChild(card);
+    });
+  content.appendChild(kpiRow);
+
+  content.appendChild(el('div','section-title','Recent scans'));
+  if (!scans.length){
+    const empty = el('div','empty-state', 'No scans yet.');
+    content.appendChild(empty);
+  } else {
+    content.appendChild(scansTable(scans.slice(0, 8)));
+  }
+
+  content.appendChild(el('div','section-title','Projects'));
+  if (!projects.length){
+    const empty = el('div','card-panel');
+    empty.appendChild(el('div', null, "You haven't added a project yet."));
+    const link = el('a', null, 'Add your first project →'); link.href = '#/projects';
+    empty.appendChild(link);
+    content.appendChild(empty);
+  } else {
+    content.appendChild(projectsTable(projects.slice(0, 6)));
   }
 }
 
-function showError(msg){
-  const box = $('#errorMsg');
-  box.textContent = msg;
-  box.style.display = 'block';
+/* ============================================================
+   Projects list + create
+   ============================================================ */
+function projectsTable(projects){
+  const table = el('table','data-table');
+  const thead = el('thead'); const trh = el('tr');
+  ['Name','Repo path','Profile','Scans','Last scan'].forEach(l => trh.appendChild(el('th', null, l)));
+  thead.appendChild(trh); table.appendChild(thead);
+  const tbody = el('tbody');
+  projects.forEach(p => {
+    const tr = el('tr');
+    tr.appendChild(el('td', null, p.name));
+    tr.appendChild(el('td','cell-path', p.repo_path));
+    tr.appendChild(el('td', null, p.profile));
+    tr.appendChild(el('td', null, String(p.scan_count)));
+    tr.appendChild(el('td', null, fmtTime(p.last_scan_at)));
+    tr.addEventListener('click', () => navigate(`#/projects/${p.id}`));
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  return table;
 }
 
-function attachRun(runId, runMode, repo){
-  if (es) es.close();
-  run = { id: runId, mode: runMode, repo, status: 'running', stages: {}, agents: {}, findingsById: new Map(), usage: null, coverage: null };
-  renderPipelineSkeleton();
-  setConn(true, `run ${runId}`);
-  es = new EventSource(`/api/runs/${runId}/events`);
+async function renderProjects(content){
+  const actionBtn = el('button','btn-primary','New project');
+  content.appendChild(pageHeader('Projects', 'Every repo you scan lives here.', actionBtn));
+
+  const formPanel = el('div','card-panel'); formPanel.style.display = 'none'; formPanel.style.marginBottom = '20px';
+  const form = el('form');
+  const name = mkField('Name', 'text'); name.input.required = false; name.input.placeholder = 'defaults to the folder name';
+  const repoPath = mkField('Repository path', 'text'); repoPath.input.placeholder = '/path/to/repo';
+  const profileField = el('div','field');
+  profileField.appendChild(el('label', null, 'Model profile'));
+  const profileSelect = document.createElement('select');
+  ['economy','balanced','thorough'].forEach(p => { const o = document.createElement('option'); o.value = p; o.textContent = p; if (p === 'balanced') o.selected = true; profileSelect.appendChild(o); });
+  profileField.appendChild(profileSelect);
+  const err = el('div','error-msg'); err.style.display = 'none';
+  const submitBtn = el('button','btn-primary','Create project'); submitBtn.type = 'submit';
+  form.appendChild(name.field); form.appendChild(repoPath.field); form.appendChild(profileField); form.appendChild(err); form.appendChild(submitBtn);
+  formPanel.appendChild(form);
+  content.appendChild(formPanel);
+
+  actionBtn.addEventListener('click', () => { formPanel.style.display = formPanel.style.display === 'none' ? 'block' : 'none'; });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err.style.display = 'none';
+    submitBtn.disabled = true;
+    try {
+      const project = await apiJson('/api/projects', { method:'POST', body: JSON.stringify({ name: name.input.value, repo_path: repoPath.input.value, profile: profileSelect.value }) });
+      navigate(`#/projects/${project.id}`);
+    } catch (ex) {
+      err.textContent = ex.message; err.style.display = 'block';
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  const projects = await apiJson('/api/projects');
+  if (!projects.length) content.appendChild(el('div','empty-state','No projects yet — create one above.'));
+  else content.appendChild(projectsTable(projects));
+}
+
+/* ============================================================
+   Project detail: new scan/triage forms + this project's scans
+   ============================================================ */
+async function renderProjectDetail(content, projectId){
+  const project = await apiJson(`/api/projects/${projectId}`);
+  content.appendChild(pageHeader(project.name, project.repo_path));
+
+  const panel = el('div','card-panel');
+  let mode = 'scan';
+  const modeToggle = el('div','mode-toggle');
+  const scanBtn = el('button', 'active', 'Scan'); scanBtn.type = 'button';
+  const triageBtn = el('button', null, 'Triage'); triageBtn.type = 'button';
+  modeToggle.appendChild(scanBtn); modeToggle.appendChild(triageBtn);
+  panel.appendChild(modeToggle);
+
+  const form = el('form'); form.style.marginTop = '16px'; form.style.display = 'flex'; form.style.flexDirection = 'column'; form.style.gap = '14px';
+  const severityThreshold = document.createElement('select');
+  ['low','medium','high','critical'].forEach(s => { const o = document.createElement('option'); o.value = s; o.textContent = s; if (s === 'medium') o.selected = true; severityThreshold.appendChild(o); });
+  const severityField = el('div','field'); severityField.appendChild(el('label', null, 'Severity threshold')); severityField.appendChild(severityThreshold);
+
+  const reportPathField = mkField('SARIF report path', 'text'); reportPathField.input.placeholder = '/path/to/report.sarif';
+  const severityFilterField = mkField('Severity filter', 'text'); severityFilterField.input.required = false; severityFilterField.input.placeholder = 'all, or critical,high';
+  reportPathField.field.style.display = 'none'; severityFilterField.field.style.display = 'none';
+
+  const profileField = el('div','field'); profileField.appendChild(el('label', null, 'Model profile'));
+  const profileSelect = document.createElement('select');
+  ['economy','balanced','thorough'].forEach(p => { const o = document.createElement('option'); o.value = p; o.textContent = p; if (p === project.profile) o.selected = true; profileSelect.appendChild(o); });
+  profileField.appendChild(profileSelect);
+  const preview = el('div','model-preview');
+  function updatePreview(){ const p = MODEL_PROFILES[profileSelect.value]; preview.innerHTML = Object.entries(p).map(([k,v]) => `<b>${k}</b>: ${v}`).join('<br>'); }
+  profileSelect.addEventListener('change', updatePreview); updatePreview();
+
+  const autoPrRow = el('div','checkbox-row');
+  const autoPrCheckbox = document.createElement('input'); autoPrCheckbox.type = 'checkbox'; autoPrCheckbox.id = 'autoPr';
+  const autoPrLabel = el('label', null, '--auto-pr (push branches, open real PRs)'); autoPrLabel.htmlFor = 'autoPr';
+  autoPrRow.appendChild(autoPrCheckbox); autoPrRow.appendChild(autoPrLabel);
+
+  const err = el('div','error-msg'); err.style.display = 'none';
+  const submitBtn = el('button','btn-primary','Start scan'); submitBtn.type = 'submit';
+
+  form.appendChild(severityField); form.appendChild(reportPathField.field); form.appendChild(severityFilterField.field);
+  form.appendChild(autoPrRow); form.appendChild(profileField); form.appendChild(preview); form.appendChild(err); form.appendChild(submitBtn);
+  panel.appendChild(form);
+  content.appendChild(panel);
+
+  function setMode(m){
+    mode = m;
+    scanBtn.classList.toggle('active', m === 'scan');
+    triageBtn.classList.toggle('active', m === 'triage');
+    severityField.style.display = m === 'scan' ? '' : 'none';
+    autoPrRow.style.display = m === 'scan' ? '' : 'none';
+    reportPathField.field.style.display = m === 'triage' ? '' : 'none';
+    severityFilterField.field.style.display = m === 'triage' ? '' : 'none';
+    submitBtn.textContent = m === 'scan' ? 'Start scan' : 'Start triage';
+  }
+  scanBtn.addEventListener('click', () => setMode('scan'));
+  triageBtn.addEventListener('click', () => setMode('triage'));
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err.style.display = 'none';
+    submitBtn.disabled = true;
+    try {
+      let result;
+      if (mode === 'scan'){
+        result = await apiJson(`/api/projects/${projectId}/scan`, { method:'POST', body: JSON.stringify({
+          profile: profileSelect.value, severity_threshold: severityThreshold.value, auto_pr: autoPrCheckbox.checked,
+        })});
+      } else {
+        const raw = severityFilterField.input.value.trim();
+        const severity_filter = (!raw || raw.toLowerCase() === 'all') ? null : raw.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+        result = await apiJson(`/api/projects/${projectId}/triage`, { method:'POST', body: JSON.stringify({
+          profile: profileSelect.value, report_path: reportPathField.input.value, severity_filter,
+        })});
+      }
+      navigate(`#/scans/${result.scan_id}`);
+    } catch (ex) {
+      err.textContent = ex.message; err.style.display = 'block';
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+
+  content.appendChild(el('div','section-title','Scans'));
+  if (!project.scans.length) content.appendChild(el('div','empty-state','No scans yet for this project.'));
+  else content.appendChild(scansTable(project.scans, {hideProject:true}));
+}
+
+/* ============================================================
+   Scans list (global, across all projects)
+   ============================================================ */
+function scansTable(scans, opts={}){
+  const table = el('table','data-table');
+  const thead = el('thead'); const trh = el('tr');
+  const cols = opts.hideProject ? ['ID','Mode','Status','Started','Findings','Confirmed','Cost'] : ['Project','ID','Mode','Status','Started','Findings','Confirmed','Cost'];
+  cols.forEach(l => trh.appendChild(el('th', null, l)));
+  thead.appendChild(trh); table.appendChild(thead);
+  const tbody = el('tbody');
+  scans.forEach(s => {
+    const tr = el('tr');
+    if (!opts.hideProject) tr.appendChild(el('td', null, s.project_name));
+    tr.appendChild(el('td','cell-id', s.id));
+    tr.appendChild(el('td', null, s.mode));
+    const statusTd = el('td'); statusTd.appendChild(statusBadge(s.status)); tr.appendChild(statusTd);
+    tr.appendChild(el('td', null, fmtTime(s.started_at)));
+    tr.appendChild(el('td', null, s.summary ? String(s.summary.findings) : '—'));
+    tr.appendChild(el('td', null, s.summary ? String(s.summary.confirmed) : '—'));
+    tr.appendChild(el('td', null, s.summary && s.summary.cost_usd != null ? `$${s.summary.cost_usd.toFixed(4)}` : '—'));
+    tr.addEventListener('click', () => navigate(`#/scans/${s.id}`));
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  return table;
+}
+function statusBadge(status){ return el('span', `badge badge-status-${status}`, status); }
+
+async function renderScansList(content){
+  content.appendChild(pageHeader('Scans', 'Every scan across every project.'));
+  const scans = await apiJson('/api/scans');
+  if (!scans.length){ content.appendChild(el('div','empty-state','No scans yet.')); return; }
+
+  const filterBar = el('div','filter-bar');
+  const state = { status: 'all' };
+  const tableWrap = el('div');
+  ['all','running','finished','failed'].forEach(s => {
+    const chip = el('div', s === 'all' ? 'chip-filter active' : 'chip-filter', s);
+    chip.addEventListener('click', () => {
+      filterBar.querySelectorAll('.chip-filter').forEach(c => c.classList.remove('active'));
+      chip.classList.add('active'); state.status = s; renderFiltered();
+    });
+    filterBar.appendChild(chip);
+  });
+  content.appendChild(filterBar);
+  content.appendChild(tableWrap);
+
+  function renderFiltered(){
+    tableWrap.innerHTML = '';
+    const filtered = state.status === 'all' ? scans : scans.filter(s => s.status === state.status);
+    tableWrap.appendChild(scansTable(filtered));
+  }
+  renderFiltered();
+}
+
+/* ============================================================
+   Scan detail — the live pipeline view, then the results view
+   ============================================================ */
+let es = null;
+let run = null;
+
+async function renderScanDetail(content, scanId){
+  if (es) { es.close(); es = null; }
+  let snapshot;
+  try {
+    snapshot = await apiJson(`/api/scans/${scanId}`);
+  } catch (ex) {
+    content.appendChild(el('div','empty-state', `Scan not found: ${ex.message}`));
+    return;
+  }
+
+  run = { id: scanId, mode: snapshot.mode, repo: snapshot.project_repo_path, status: snapshot.status, findingsById: new Map() };
+  renderPipelineSkeleton(content, snapshot);
+
+  es = new EventSource(`/api/scans/${scanId}/events`);
   es.onmessage = (msg) => handleEvent(JSON.parse(msg.data));
   es.onerror = () => { setConn(false, 'disconnected'); };
+  setConn(snapshot.status === 'running', snapshot.status === 'running' ? 'live' : snapshot.status);
+
+  // Historical events (already-finished scan) replay instantly; feed them
+  // through the same handler used for a live run so the same code renders both.
+  for (const evt of snapshot.events || []) handleEvent(evt);
 }
 
 function setConn(live, label){
-  $('#connDot').classList.toggle('live', live);
-  $('#connLabel').textContent = label;
+  const dot = $('#connDot'), lbl = $('#connLabel');
+  if (dot) dot.classList.toggle('live', live);
+  if (lbl) lbl.textContent = label;
 }
-
 function stageOrder(){ return run.mode === 'scan' ? STAGE_ORDER_SCAN : STAGE_ORDER_TRIAGE; }
 
-function renderPipelineSkeleton(){
-  const main = $('#main');
-  main.innerHTML = '';
-
+function renderPipelineSkeleton(content, snapshot){
   const header = el('div','run-header');
-  const h2 = el('h2', null, `${run.mode} · ${run.repo}`);
-  const badge = el('span','badge badge-status-running','running'); badge.id='runStatusBadge';
-  header.appendChild(h2); header.appendChild(badge);
-  main.appendChild(header);
+  const ph = pageHeader(`${run.mode} · ${snapshot.project_name}`, run.repo);
+  ph.appendChild((() => { const c = el('span'); c.id='connWrap'; c.innerHTML = '<span class="conn-dot" id="connDot"></span><span class="conn-label" id="connLabel">connecting</span>'; return c; })());
+  content.appendChild(ph);
 
   const pipeline = el('div','pipeline'); pipeline.id = 'pipeline';
   const order = stageOrder();
@@ -429,21 +737,21 @@ function renderPipelineSkeleton(){
     pipeline.appendChild(node);
     if (i < order.length - 1) pipeline.appendChild(el('div','stage-connector'));
   });
-  main.appendChild(pipeline);
+  content.appendChild(pipeline);
 
   const agentSection = el('div'); agentSection.id = 'agentSection';
-  main.appendChild(agentSection);
+  content.appendChild(agentSection);
 
-  main.appendChild(el('div','section-title','Live log'));
+  content.appendChild(el('div','section-title','Live log'));
   const log = el('div','log'); log.id = 'log';
-  main.appendChild(log);
+  content.appendChild(log);
 
-  main.appendChild(el('div','section-title','Findings (live)'));
+  content.appendChild(el('div','section-title','Findings'));
   const feed = el('div','finding-feed'); feed.id = 'findingFeed';
-  main.appendChild(feed);
+  content.appendChild(feed);
 
   const results = el('div'); results.id = 'resultsSection';
-  main.appendChild(results);
+  content.appendChild(results);
 }
 
 function logLine(text, level){
@@ -453,7 +761,6 @@ function logLine(text, level){
   log.appendChild(line);
   log.scrollTop = log.scrollHeight;
 }
-
 function ensureAgentGrid(stage){
   let grid = document.getElementById(`agents-${stage}`);
   if (!grid){
@@ -510,27 +817,25 @@ function handleEvent(evt){
       const h = evt.hypothesis, v = evt.validation;
       run.findingsById.set(h.id, { hypothesis: h, validation: v });
       const feed = $('#findingFeed');
-      const card = el('div','finding-card');
-      card.appendChild(sevBadge(v ? v.severity : h.severity));
-      card.appendChild(verdictBadge(v ? v.verdict : null));
-      card.appendChild(el('div','title', h.title));
-      card.addEventListener('click', () => openDrawer(h, v, null, null));
-      feed.prepend(card);
+      if (feed){
+        const card = el('div','finding-card');
+        card.appendChild(sevBadge(v ? v.severity : h.severity));
+        card.appendChild(verdictBadge(v ? v.verdict : null));
+        card.appendChild(el('div','title', h.title));
+        card.addEventListener('click', () => openDrawer(h, v, null, null));
+        feed.prepend(card);
+      }
       logLine(`${v.verdict === 'confirmed' ? '⚠' : '·'} ${h.id} ${h.title} → ${v.verdict}`, v.verdict === 'confirmed' ? 'error' : null);
       break;
     }
     case 'run_finished': {
       run.status = 'finished';
-      const badge = $('#runStatusBadge');
-      if (badge){ badge.className = 'badge badge-status-finished'; badge.textContent = 'finished'; }
       setConn(false, 'finished');
       renderResults(evt);
       break;
     }
     case 'run_failed': {
       run.status = 'failed';
-      const badge = $('#runStatusBadge');
-      if (badge){ badge.className = 'badge badge-status-failed'; badge.textContent = 'failed'; }
       setConn(false, 'failed');
       logLine(`✗ run failed: ${evt.message}`, 'error');
       break;
@@ -544,9 +849,9 @@ function verdictBadge(verdict){
   return el('span', `badge-verdict verdict-${verdict}`, verdict.replace('_',' '));
 }
 
-/* ---------- results view ---------- */
 function renderResults(evt){
   const section = $('#resultsSection');
+  if (!section) return;
   section.innerHTML = '';
   section.appendChild(el('div','section-title','Summary'));
 
@@ -558,12 +863,9 @@ function renderResults(evt){
   const prsOpened = findings.filter(f => f.pr && f.pr.pr_url).length;
 
   const kpis = [
-    ['Findings', findings.length],
-    ['Confirmed', confirmed.length],
-    ['Rejected', rejected.length],
-    ['FP rate', fpRate],
-    ['Coverage', `${evt.coverage.file_coverage_pct}%`],
-    ['Cost', `$${evt.usage.total_cost_usd.toFixed(4)}`],
+    ['Findings', findings.length], ['Confirmed', confirmed.length], ['Rejected', rejected.length], ['FP rate', fpRate],
+    ['Coverage', evt.coverage.file_coverage_pct !== undefined ? `${evt.coverage.file_coverage_pct}%` : '—'],
+    ['Cost', evt.usage.total_cost_usd !== undefined ? `$${evt.usage.total_cost_usd.toFixed(4)}` : '—'],
     ['PRs opened', prsOpened],
   ];
   const kpiRow = el('div','kpi-row');
@@ -575,29 +877,30 @@ function renderResults(evt){
   });
   section.appendChild(kpiRow);
 
-  section.appendChild(el('div','section-title','Cost by stage'));
-  const bars = el('div','usage-bars');
-  const maxCost = Math.max(...Object.values(evt.usage.by_stage).map(s => s.cost_usd), 0.0001);
-  Object.entries(evt.usage.by_stage).forEach(([stage, stats]) => {
-    const row = el('div','usage-bar-row');
-    row.appendChild(el('div', null, stage));
-    const track = el('div','usage-bar-track');
-    const fill = el('div','usage-bar-fill');
-    track.appendChild(fill);
-    row.appendChild(track);
-    row.appendChild(el('div', null, `$${stats.cost_usd.toFixed(4)}`));
-    bars.appendChild(row);
-    requestAnimationFrame(() => { fill.style.transform = `scaleX(${stats.cost_usd / maxCost})`; });
-  });
-  section.appendChild(bars);
+  if (evt.usage.by_stage){
+    section.appendChild(el('div','section-title','Cost by stage'));
+    const bars = el('div','usage-bars');
+    const maxCost = Math.max(...Object.values(evt.usage.by_stage).map(s => s.cost_usd), 0.0001);
+    Object.entries(evt.usage.by_stage).forEach(([stage, stats]) => {
+      const row = el('div','usage-bar-row');
+      row.appendChild(el('div', null, stage));
+      const track = el('div','usage-bar-track');
+      const fill = el('div','usage-bar-fill');
+      track.appendChild(fill);
+      row.appendChild(track);
+      row.appendChild(el('div', null, `$${stats.cost_usd.toFixed(4)}`));
+      bars.appendChild(row);
+      requestAnimationFrame(() => { fill.style.transform = `scaleX(${stats.cost_usd / maxCost})`; });
+    });
+    section.appendChild(bars);
+  }
 
   section.appendChild(el('div','section-title','Findings'));
   const filterBar = el('div','filter-bar');
-  const state = { severity: 'all', verdict: 'all', q: '' };
+  const state = { severity: 'all', q: '' };
   ['all','critical','high','medium','low'].forEach(s => {
     const chip = el('div', s === 'all' ? 'chip-filter active' : 'chip-filter', s);
-    chip.addEventListener('click', () => { state.severity = s; setActive(filterBar, chip, '[data-k=sev]'); renderTable(); });
-    chip.dataset.k = 'sev';
+    chip.addEventListener('click', () => { filterBar.querySelectorAll('.chip-filter').forEach(c => c.classList.remove('active')); chip.classList.add('active'); state.severity = s; renderTable(); });
     filterBar.appendChild(chip);
   });
   const search = el('input','search-input'); search.placeholder = 'Search title or CWE…';
@@ -605,14 +908,10 @@ function renderResults(evt){
   filterBar.appendChild(search);
   section.appendChild(filterBar);
 
-  const tableWrap = el('div'); tableWrap.id = 'tableWrap';
+  const tableWrap = el('div');
   section.appendChild(tableWrap);
 
   let sortKey = 'severity', sortDir = -1;
-  function setActive(bar, activeEl, sel){
-    bar.querySelectorAll(sel).forEach(c => c.classList.remove('active'));
-    activeEl.classList.add('active');
-  }
   const sevRank = {critical:3, high:2, medium:1, low:0};
   function renderTable(){
     let rows = findings.filter(f => {
@@ -627,11 +926,11 @@ function renderResults(evt){
       return va < vb ? sortDir : va > vb ? -sortDir : 0;
     });
     tableWrap.innerHTML = '';
-    const table = el('table','findings');
+    const table = el('table','data-table');
     const thead = el('thead');
     const trh = el('tr');
     [['id','ID'],['title','Title'],['vuln_class','Class'],['severity','Severity'],['verdict','Verdict'],['pr','PR']].forEach(([key,label]) => {
-      const th = el('th', null, label);
+      const th = el('th','sortable', label);
       th.addEventListener('click', () => { sortDir = sortKey === key ? -sortDir : -1; sortKey = key; renderTable(); });
       trh.appendChild(th);
     });
@@ -716,37 +1015,12 @@ function openDrawer(h, v, fix, pr){
 }
 function kv(label, value){
   const d = el('div','kv');
-  const b = el('b', null, label + ': ');
-  d.appendChild(b);
+  d.appendChild(el('b', null, label + ': '));
   d.appendChild(document.createTextNode(value));
   return d;
 }
-function closeDrawer(){
-  $('#overlay').classList.remove('open');
-  $('#drawer').classList.remove('open');
-}
+function closeDrawer(){ $('#overlay').classList.remove('open'); $('#drawer').classList.remove('open'); }
 $('#overlay').addEventListener('click', closeDrawer);
-
-/* ---------- recent runs ---------- */
-async function refreshRecentRuns(){
-  try {
-    const res = await fetch('/api/runs');
-    const runs = await res.json();
-    const list = $('#recentRunsList');
-    list.innerHTML = '';
-    runs.slice(0, 8).forEach(r => {
-      const pill = el('div','run-pill');
-      const dotClass = r.status === 'running' ? 'status-running' : r.status === 'finished' ? 'status-done' : 'status-error';
-      const dot = el('span','dot'); dot.style.background = `var(--${dotClass})`;
-      pill.appendChild(dot);
-      pill.appendChild(el('span','path', r.repo.split('/').pop()));
-      pill.addEventListener('click', () => attachRun(r.run_id, r.mode, r.repo));
-      list.appendChild(pill);
-    });
-  } catch(e){ /* server not reachable yet; ignore */ }
-}
-refreshRecentRuns();
-setInterval(refreshRecentRuns, 5000);
 </script>
 </body>
 </html>

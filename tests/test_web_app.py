@@ -1,7 +1,8 @@
-"""End-to-end test of the FastAPI web app: starts a real HTTP server in-process
-(FastAPI TestClient), POSTs a scan run with the orchestrator's agent calls
-mocked out, and reads the actual SSE stream to verify the browser-facing
-contract -- this is what index.html's EventSource is built on."""
+"""End-to-end test of the FastAPI web app: starts a real HTTP server
+in-process (FastAPI TestClient), drives the full auth -> project -> scan ->
+SSE flow with the orchestrator's agent calls mocked out, and reads the
+actual SSE stream to verify the browser-facing contract -- this is what
+index.html's EventSource is built on."""
 
 from __future__ import annotations
 
@@ -12,7 +13,16 @@ import pytest
 
 from vuln_harness import orchestrator
 from vuln_harness.models import EntryPoint, Hypothesis, ReconResult, Severity, TechStack, ValidationResult, Verdict
+from vuln_harness.web import db
 from vuln_harness.web.app import RUNS, create_app
+
+
+@pytest.fixture(autouse=True)
+def isolated_home(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("VULN_HARNESS_HOME", str(tmp_path / "vh-home"))
+    RUNS.clear()
+    yield
+    RUNS.clear()
 
 
 @pytest.fixture
@@ -20,13 +30,6 @@ def repo(tmp_path: Path) -> Path:
     repo_path = tmp_path / "repo"
     (repo_path / ".git").mkdir(parents=True)
     return repo_path
-
-
-@pytest.fixture(autouse=True)
-def clear_runs():
-    RUNS.clear()
-    yield
-    RUNS.clear()
 
 
 def _parse_sse(raw_text: str) -> list[dict]:
@@ -38,7 +41,65 @@ def _parse_sse(raw_text: str) -> list[dict]:
     return events
 
 
-def test_scan_endpoint_streams_events_to_completion(monkeypatch, repo):
+def _client():
+    from fastapi.testclient import TestClient
+    return TestClient(create_app())
+
+
+def _signed_up_client():
+    client = _client()
+    resp = client.post("/api/auth/setup", json={"username": "admin", "password": "hunter2hunter"})
+    assert resp.status_code == 200, resp.text
+    return client
+
+
+def test_auth_status_reports_setup_required_until_first_account():
+    client = _client()
+    assert client.get("/api/auth/status").json() == {"setup_required": True}
+
+    client.post("/api/auth/setup", json={"username": "admin", "password": "hunter2hunter"})
+    assert client.get("/api/auth/status").json() == {"setup_required": False}
+
+
+def test_setup_can_only_create_one_account():
+    client = _client()
+    client.post("/api/auth/setup", json={"username": "admin", "password": "hunter2hunter"})
+    resp = client.post("/api/auth/setup", json={"username": "someone-else", "password": "x"})
+    assert resp.status_code == 409
+
+
+def test_login_requires_correct_password():
+    client = _client()
+    client.post("/api/auth/setup", json={"username": "admin", "password": "hunter2hunter"})
+    client.cookies.clear()
+
+    assert client.post("/api/auth/login", json={"username": "admin", "password": "wrong"}).status_code == 401
+    resp = client.post("/api/auth/login", json={"username": "admin", "password": "hunter2hunter"})
+    assert resp.status_code == 200
+    assert client.get("/api/auth/me").json() == {"username": "admin"}
+
+
+def test_api_routes_require_a_session(repo):
+    client = _client()  # never logged in
+    assert client.get("/api/projects").status_code == 401
+    assert client.post("/api/projects", json={"name": "x", "repo_path": str(repo)}).status_code == 401
+
+
+def test_create_project_rejects_non_git_repo(tmp_path):
+    client = _signed_up_client()
+    resp = client.post("/api/projects", json={"name": "x", "repo_path": str(tmp_path / "not-a-repo")})
+    assert resp.status_code == 400
+
+
+def test_create_project_rejects_duplicate_repo_path(repo):
+    client = _signed_up_client()
+    first = client.post("/api/projects", json={"name": "svc", "repo_path": str(repo)})
+    assert first.status_code == 200
+    dup = client.post("/api/projects", json={"name": "svc-again", "repo_path": str(repo)})
+    assert dup.status_code == 409
+
+
+def test_scan_flow_streams_events_and_lists_across_projects(monkeypatch, repo):
     async def fake_recon(*a, **kw):
         return ReconResult(
             tech_stack=TechStack(languages=["Python"]),
@@ -58,60 +119,90 @@ def test_scan_endpoint_streams_events_to_completion(monkeypatch, repo):
     monkeypatch.setattr(orchestrator, "run_validator", fake_validator)
 
     from fastapi.testclient import TestClient
-    # Context-manager form matters here: it's what keeps a single event loop
-    # alive across requests, so the background run task (started in the POST)
-    # actually gets to progress while the streaming GET awaits its events.
     with TestClient(create_app()) as client:
-        resp = client.post("/api/scan", json={"repo": str(repo), "profile": "economy"})
-        assert resp.status_code == 200, resp.text
-        run_id = resp.json()["run_id"]
+        client.post("/api/auth/setup", json={"username": "admin", "password": "hunter2hunter"})
 
-        with client.stream("GET", f"/api/runs/{run_id}/events") as stream:
+        project = client.post("/api/projects", json={"name": "checkout", "repo_path": str(repo), "profile": "economy"}).json()
+
+        resp = client.post(f"/api/projects/{project['id']}/scan", json={})
+        assert resp.status_code == 200, resp.text
+        scan_id = resp.json()["scan_id"]
+
+        with client.stream("GET", f"/api/scans/{scan_id}/events") as stream:
             raw = "".join(stream.iter_text())
         events = _parse_sse(raw)
-
         types = [e["type"] for e in events]
         assert types[0] == "run_started"
         assert types[-1] == "run_finished"
-        assert any(e["type"] == "finding" and e["hypothesis"]["id"] == "h-1" for e in events)
 
-        listing = client.get("/api/runs").json()
-        assert listing[0]["run_id"] == run_id
-        assert listing[0]["status"] == "finished"
+        # Global scans list (the "all scans in all projects" page) sees it.
+        all_scans = client.get("/api/scans").json()
+        assert len(all_scans) == 1
+        assert all_scans[0]["id"] == scan_id
+        assert all_scans[0]["project_name"] == "checkout"
+        assert all_scans[0]["status"] == "finished"
+        assert all_scans[0]["summary"]["findings"] == 1
 
-        snapshot = client.get(f"/api/runs/{run_id}").json()
-        assert snapshot["status"] == "finished"
+        # Project detail page sees the same scan scoped to just this project.
+        detail = client.get(f"/api/projects/{project['id']}").json()
+        assert [s["id"] for s in detail["scans"]] == [scan_id]
+
+        snapshot = client.get(f"/api/scans/{scan_id}").json()
         assert snapshot["events"][-1]["type"] == "run_finished"
 
 
-def test_scan_endpoint_rejects_non_git_repo(tmp_path):
-    from fastapi.testclient import TestClient
-    client = TestClient(create_app())
-
-    resp = client.post("/api/scan", json={"repo": str(tmp_path / "not-a-repo")})
-    assert resp.status_code == 400
-
-
-def test_unknown_run_id_returns_404(repo):
-    from fastapi.testclient import TestClient
-    client = TestClient(create_app())
-
-    assert client.get("/api/runs/does-not-exist").status_code == 404
-    assert client.get("/api/runs/does-not-exist/events").status_code == 404
+def test_scan_requires_a_known_project(repo):
+    client = _signed_up_client()
+    resp = client.post("/api/projects/999/scan", json={})
+    assert resp.status_code == 404
 
 
 def test_triage_endpoint_rejects_missing_report(repo):
-    from fastapi.testclient import TestClient
-    client = TestClient(create_app())
-
-    resp = client.post("/api/triage", json={"repo": str(repo), "report_path": str(repo / "missing.sarif")})
+    client = _signed_up_client()
+    project = client.post("/api/projects", json={"name": "svc", "repo_path": str(repo)}).json()
+    resp = client.post(f"/api/projects/{project['id']}/triage", json={"report_path": str(repo / "missing.sarif")})
     assert resp.status_code == 400
 
 
-def test_index_page_is_served(repo):
-    from fastapi.testclient import TestClient
-    client = TestClient(create_app())
+def test_unknown_scan_id_returns_404():
+    client = _signed_up_client()
+    assert client.get("/api/scans/does-not-exist").status_code == 404
+    assert client.get("/api/scans/does-not-exist/events").status_code == 404
 
+
+def test_index_page_is_served_without_auth():
+    client = _client()
     resp = client.get("/")
     assert resp.status_code == 200
     assert "vuln-harness" in resp.text
+
+
+def test_reconstructs_finished_scan_after_server_restart(monkeypatch, repo):
+    """A scan the server has no in-memory record of (simulating a restart)
+    must still be viewable, by reading the same JSON files the CLI writes."""
+    async def fake_recon(*a, **kw):
+        return ReconResult(tech_stack=TechStack(languages=["Python"]), entry_points=[])
+
+    monkeypatch.setattr(orchestrator, "run_recon", fake_recon)
+
+    from fastapi.testclient import TestClient
+    with TestClient(create_app()) as client:
+        client.post("/api/auth/setup", json={"username": "admin", "password": "hunter2hunter"})
+        project = client.post("/api/projects", json={"name": "svc", "repo_path": str(repo)}).json()
+        scan_id = client.post(f"/api/projects/{project['id']}/scan", json={}).json()["scan_id"]
+
+        with client.stream("GET", f"/api/scans/{scan_id}/events") as stream:
+            "".join(stream.iter_text())  # drain to completion
+
+        # Simulate a server restart: the in-memory registry is gone, but the
+        # DB row and the on-disk JSON survive.
+        RUNS.clear()
+
+        resp = client.get(f"/api/scans/{scan_id}")
+        assert resp.status_code == 200
+        assert resp.json()["events"][-1]["type"] == "run_finished"
+
+        with client.stream("GET", f"/api/scans/{scan_id}/events") as stream:
+            raw = "".join(stream.iter_text())
+        events = _parse_sse(raw)
+        assert events[-1]["type"] == "run_finished"

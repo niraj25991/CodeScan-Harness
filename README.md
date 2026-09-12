@@ -110,28 +110,53 @@ alongside its native format.
 
 ## Web UI
 
-`vuln-harness web` starts a local server and opens a browser tab where you can
-kick off a scan or triage run and watch it happen — the pipeline stages light
-up as they run, hypothesis/validation agents appear as a live grid of chips
-(one per entry point / finding) animating pending → running → done
-independently as each one finishes, and confirmed/rejected findings stream in
-as soon as they're validated. It's driving the exact same orchestrator as the
-CLI — nothing about the pipeline itself is different, this just watches it.
+`vuln-harness web` starts a local server with a proper multi-page app —
+login, a dashboard, a Projects page, and a Scans page spanning every project
+— instead of the CLI's one-repo-at-a-time flow.
 
 ```bash
 uv run vuln-harness web
 # → http://127.0.0.1:8420, opens automatically
 ```
 
-Once a run finishes, the same page becomes the results view: KPI summary, cost
-by stage, and a sortable/filterable findings table with a detail drawer per
-finding (path trace, exploitation steps + remediation guidance, or the
-mitigated/not-reachable reasoning for a rejected one).
+**First visit**: since there's no account yet, you land on a "create admin
+account" form instead of login — pick a username/password once. Every visit
+after that is a normal login. Single admin user, no signup flow, no roles;
+see Persistence & auth below for exactly what that protects (and doesn't).
 
-Localhost-only for now, no auth — same trust model as any local dev server.
-It can trigger real git branches/commits and Bash-executing remediation
-agents, so don't bind `--host` to anything other than `127.0.0.1` on a
-machine you don't fully trust.
+**Projects** wrap a repo path (+ a default model profile) so you add a repo
+once instead of retyping its path per run. **Scans** are always launched
+from a project's page, and always show up in two places: that project's own
+scan list, and the global **Scans** page across every project. Starting a
+scan or triage navigates to that scan's page, which is the same live view as
+before — pipeline stages lighting up as they run, a grid of agent chips (one
+per entry point / finding) animating pending → running → done independently,
+findings streaming in as they validate — then becomes the results view once
+it finishes: KPI summary, cost by stage, a sortable/filterable findings
+table, and a detail drawer per finding. Revisiting a finished scan's page
+later (even after a server restart) shows the same results, reconstructed
+from the same JSON files the CLI itself writes.
+
+### Persistence & auth
+
+- **Catalog**: `~/.vuln-harness/app.db` (SQLite) — the one admin account,
+  the list of projects, and a scan index (status, timestamps, a cached
+  summary for fast listing). Lives outside any scanned repo since it spans
+  many of them.
+- **Scan detail**: unchanged from before — full recon/hypotheses/
+  validations/report.md/logs still live under
+  `<project_repo>/.vuln-harness/runs/<scan_id>/`, written by the exact same
+  code the CLI's `scan`/`triage` subcommands use. SQLite only indexes where
+  to find it.
+- **Auth**: a signed session cookie (HMAC-SHA256, stdlib `hmac` — no new
+  dependency) after password login (PBKDF2, stdlib `hashlib`). The signing
+  key lives at `~/.vuln-harness/secret_key`, generated on first use.
+- **Still localhost-only, no external identity provider.** The login screen
+  raises the bar over the previous no-auth version, but it's one shared
+  local account, not a real multi-tenant permission system — it can trigger
+  real git branches/commits and Bash-executing remediation agents, so don't
+  bind `--host` to anything other than `127.0.0.1` on a machine you don't
+  fully trust.
 
 ## Model selection
 
@@ -212,8 +237,10 @@ src/vuln_harness/
   importers/
     sarif.py           # parses a SARIF report (Checkmarx, Semgrep, CodeQL, ...) -> Hypothesis list
   web/
-    app.py             # FastAPI app: POST /api/scan|triage, GET /api/runs/{id}/events (SSE)
-    static/index.html   # the live progress view + results dashboard (no build step, vanilla JS)
+    app.py             # FastAPI app: auth, projects, project-scoped scans, SSE progress
+    db.py               # SQLite catalog (users/projects/scans) at ~/.vuln-harness/app.db
+    auth.py               # PBKDF2 password hashing + signed session cookies (stdlib only)
+    static/index.html       # login/dashboard/projects/scans + the live progress & results view
   agents/
     base.py            # shared run_structured_agent() wrapper around claude-agent-sdk
     recon.py            # Stage 1 (scan only)
