@@ -4,6 +4,7 @@ import asyncio
 from pathlib import Path
 
 from rich.console import Console
+from rich.table import Table
 
 from . import git_utils
 from .agents.hypothesis import run_hypothesis
@@ -54,8 +55,7 @@ async def run_pipeline(config: RunConfig) -> RunState:
     state.save_hypotheses(hypotheses)
     console.print(f"[bold]{len(hypotheses)}[/bold] hypothesis(es) generated")
     if not hypotheses:
-        write_report(state, config)
-        return state
+        return _finish(state, config)
 
     console.rule("Stage 3: Validation")
     semaphore = asyncio.Semaphore(config.validator_concurrency)
@@ -82,18 +82,47 @@ async def run_pipeline(config: RunConfig) -> RunState:
         f"[bold]{len(confirmed)}[/bold] confirmed at/above {config.severity_threshold.value} severity"
     )
     if not confirmed:
-        write_report(state, config)
-        return state
+        return _finish(state, config)
 
     console.rule("Stage 4 + 5: Remediation & PRs")
     worktrees_dir = config.run_dir() / "worktrees"
     for h, v in confirmed:
         await _remediate_and_pr(config, state, h, v, worktrees_dir)
 
+    return _finish(state, config)
+
+
+def _finish(state: RunState, config: RunConfig) -> RunState:
     write_report(state, config)
-    console.rule("Done")
-    console.print(f"Report: {state.run_dir / 'report.md'}")
+    console.rule("Findings")
+    console.print(_findings_table(state))
+    console.print(f"Full report: {state.run_dir / 'report.md'}")
     return state
+
+
+def _findings_table(state: RunState) -> Table:
+    table = Table(show_lines=True)
+    for col in ("ID", "Title", "Class", "Severity", "Reachable", "Exploitable", "Verdict", "PR"):
+        table.add_column(col)
+    for h in state.hypotheses:
+        v = state.validations.get(h.id)
+        pr = state.prs.get(h.id)
+        pr_cell = pr.pr_url if pr and pr.pr_url else ("-" if not pr else pr.skipped_reason or "-")
+        if v is None:
+            table.add_row(h.id, h.title, h.vuln_class, h.severity.value, "-", "-", "not validated", pr_cell)
+            continue
+        verdict_style = {"confirmed": "red", "rejected": "green", "needs_more_info": "yellow"}[v.verdict.value]
+        table.add_row(
+            h.id,
+            h.title,
+            h.vuln_class,
+            v.severity.value,
+            "✅" if v.reachable else "❌",
+            "✅" if v.exploitable else "❌",
+            f"[{verdict_style}]{v.verdict.value}[/{verdict_style}]",
+            pr_cell,
+        )
+    return table
 
 
 async def _remediate_and_pr(

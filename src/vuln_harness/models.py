@@ -70,11 +70,36 @@ class Verdict(str, Enum):
     needs_more_info = "needs_more_info"
 
 
+class PathStep(BaseModel):
+    file: str
+    line: Optional[int] = None
+    function: Optional[str] = None
+    note: str = Field(
+        description="What happens at this hop, e.g. 'user input read from query param `username`', "
+        "'passed unsanitized into f-string', 'string passed to os.popen'"
+    )
+
+
 class ValidationResult(BaseModel):
     hypothesis_id: str
     verdict: Verdict
+    reachable: bool = Field(
+        description="Can attacker-controlled input from the entry point actually reach the sink? "
+        "False if the data flow is broken, dead code, or gated behind trusted/internal-only input."
+    )
+    exploitable: bool = Field(
+        description="If reachable, is the sink actually unsafe there — no effective "
+        "sanitization/parameterization/escaping/auth check upstream — such that reaching it lets "
+        "an attacker cause real harm? False (even if reachable) when the input is neutralized "
+        "before the sink."
+    )
     severity: Severity = Field(description="Validator's own severity assessment; may revise the hypothesis's")
-    evidence: str = Field(description="Code excerpts / taint trace supporting the verdict")
+    path: list[PathStep] = Field(
+        default_factory=list,
+        description="Ordered hops from the tainted source to the sink (or to the point where the "
+        "chain breaks, if rejected), each citing real file/line you read.",
+    )
+    evidence: str = Field(description="Prose summary of the code excerpts supporting the verdict")
     exploit_scenario: Optional[str] = Field(
         default=None, description="Concrete steps an attacker would take, if confirmed"
     )

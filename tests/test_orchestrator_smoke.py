@@ -16,6 +16,7 @@ from vuln_harness.models import (
     EntryPoint,
     Fix,
     Hypothesis,
+    PathStep,
     PRDraft,
     ReconResult,
     Severity,
@@ -37,11 +38,13 @@ HYPOTHESIS = Hypothesis(
     file="app.py", severity=Severity.high, reasoning="string-formatted query with user input",
 )
 CONFIRMED_VALIDATION = ValidationResult(
-    hypothesis_id="h-1", verdict=Verdict.confirmed, severity=Severity.high,
+    hypothesis_id="h-1", verdict=Verdict.confirmed, reachable=True, exploitable=True, severity=Severity.high,
     evidence="app.py:10 builds SQL via f-string", exploit_scenario="' OR 1=1 --",
+    path=[PathStep(file="app.py", line=8, note="username read from request.args"),
+          PathStep(file="app.py", line=10, note="concatenated into SQL via f-string")],
 )
 REJECTED_VALIDATION = ValidationResult(
-    hypothesis_id="h-1", verdict=Verdict.rejected, severity=Severity.low,
+    hypothesis_id="h-1", verdict=Verdict.rejected, reachable=True, exploitable=False, severity=Severity.low,
     evidence="input is parameterized upstream", rejection_reason="not exploitable",
 )
 FIX = Fix(

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from claude_agent_sdk import ClaudeAgentOptions
 
-from ..models import Hypothesis, ValidationResult
+from ..models import Hypothesis, Verdict, ValidationResult
 from .base import run_structured_agent
 
 SYSTEM_PROMPT = """\
@@ -15,20 +15,29 @@ careful stage and must independently confirm or reject it. Treat the \
 hypothesis as an unverified claim, not a fact.
 
 Use Read, Grep, and Glob to re-examine the cited file and its surrounding \
-context yourself: confirm the tainted input genuinely reaches the cited \
-sink, confirm there is no sanitization/parameterization/escaping/allow-list \
-upstream that the earlier stage missed (check helper functions, \
-decorators, middleware, ORM behavior — not just the one function), and \
-confirm the sink is actually reachable by an external attacker rather than \
-trusted/internal-only input.
+context yourself, and assess two separate questions:
+
+1. reachable — does attacker-controlled input from the entry point actually \
+   reach the cited sink? Trace every hop yourself (helper functions, \
+   decorators, middleware, ORM behavior) — false if the flow is broken, the \
+   code is dead/unreachable, or the input is trusted/internal-only rather \
+   than external.
+2. exploitable — assuming it's reachable, is the sink actually unsafe there \
+   (no effective sanitization/parameterization/escaping/allow-list/auth \
+   check upstream that the earlier stage missed)? A reachable sink that is \
+   properly neutralized before use is reachable but NOT exploitable.
+
+Record the concrete hop-by-hop path from source to sink in `path` — every \
+step must cite a real file/line you actually read via your tools, in order. \
+If you reject, still populate `path` up to the point where the chain \
+breaks (e.g. the exact line that sanitizes/parameterizes the input) so a \
+human can see why.
 
 Verdicts:
-- "confirmed": you traced the exploit path yourself in real code and it \
-  holds up. Include the concrete evidence (file:line + the relevant code) \
-  and, if confirmed, a realistic exploit_scenario describing the attacker \
-  steps and impact.
-- "rejected": the path is broken (sanitized, unreachable by external input, \
-  dead code, etc). Explain exactly why in rejection_reason.
+- "confirmed": reachable AND exploitable. Include exploit_scenario — \
+  realistic attacker steps and impact.
+- "rejected": not reachable, or reachable but not exploitable. Explain \
+  exactly why in rejection_reason.
 - "needs_more_info": genuinely ambiguous after real investigation (e.g. \
   behavior depends on external configuration you cannot observe). Use this \
   sparingly — prefer a confident confirmed/rejected verdict.
@@ -63,4 +72,9 @@ async def run_validator(
         log_path=log_path,
     )
     result.hypothesis_id = hypothesis.id
+    # Don't trust the model to keep verdict consistent with reachable/exploitable
+    # across a 5-field structured answer — derive it, except for the explicit
+    # "genuinely ambiguous" escape hatch.
+    if result.verdict != Verdict.needs_more_info:
+        result.verdict = Verdict.confirmed if (result.reachable and result.exploitable) else Verdict.rejected
     return result
