@@ -14,7 +14,7 @@ from .agents.remediation import run_remediation
 from .agents.validator import run_validator
 from .config import RunConfig
 from .importers.sarif import parse_sarif
-from .models import CoverageSummary, Hypothesis, PRResult, RunUsageSummary, ValidationResult, Verdict
+from .models import CoverageSummary, Hypothesis, PRResult, RunUsageSummary, Severity, ValidationResult, Verdict
 from .report import write_report
 from .state import RunState
 
@@ -80,18 +80,37 @@ async def run_pipeline(config: RunConfig) -> RunState:
     return _finish(state, config)
 
 
-async def run_triage(config: RunConfig, report_path: Path, tool_name: str | None = None) -> RunState:
+async def run_triage(
+    config: RunConfig,
+    report_path: Path,
+    tool_name: str | None = None,
+    severity_filter: frozenset[Severity] | None = None,
+) -> RunState:
     """Triage findings imported from an external SAST tool's report: validate
     and risk-rate each one, but skip our own recon/hypothesis (the report
-    already supplies source+sink) and skip remediation/PR (triage-only)."""
+    already supplies source+sink) and skip remediation/PR (triage-only).
+
+    `severity_filter`, if given, keeps only findings at the *tool's own*
+    reported severity (before our validation re-rates it) — e.g. only
+    critical/high, to focus a large import instead of validating everything.
+    """
     state = RunState(config.run_dir())
     _print_model_plan(config)
     _print_code_metrics(config, state)
 
     console.rule(f"Importing findings — {report_path}")
     hypotheses = parse_sarif(report_path, tool_name=tool_name)
+    imported_count = len(hypotheses)
+    if severity_filter is not None:
+        hypotheses = [h for h in hypotheses if (h.external_severity or h.severity) in severity_filter]
+        wanted = ", ".join(s.value for s in sorted(severity_filter, key=lambda s: -s.rank))
+        console.print(
+            f"[bold]{imported_count}[/bold] finding(s) imported, "
+            f"[bold]{len(hypotheses)}[/bold] match severity filter ({wanted})"
+        )
+    else:
+        console.print(f"[bold]{imported_count}[/bold] finding(s) imported")
     state.save_hypotheses(hypotheses)
-    console.print(f"[bold]{len(hypotheses)}[/bold] finding(s) imported")
     if not hypotheses:
         return _finish(state, config)
 

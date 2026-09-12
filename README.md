@@ -72,7 +72,17 @@ generated ourselves — and it never remediates or opens a PR, by design.
 
 ```bash
 uv run vuln-harness triage /path/to/target-repo checkmarx-report.sarif
+
+# Only triage what the tool itself called Critical/High — skip validating
+# a pile of Low/Informational findings you don't care about right now.
+uv run vuln-harness triage /path/to/target-repo checkmarx-report.sarif --severity critical,high
 ```
+
+`--severity` filters on the *imported tool's own* severity rating, before
+validation ever runs — it's `all` (default) or a comma-separated
+combination of `low`, `medium`, `high`, `critical`. This is a SARIF-import
+filter specifically (it has no equivalent on `scan`, since our own
+hypotheses don't have a pre-existing external rating to filter on).
 
 For each finding, this re-derives `reachable`/`exploitable` from the actual
 code (not the tool's claim), assigns its own severity, and reports both

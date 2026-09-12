@@ -39,6 +39,20 @@ SARIF_DOC = {
 }
 
 
+def _mixed_severity_sarif_doc() -> dict:
+    """Two high-severity findings plus one low, for exercising --severity."""
+    doc = json.loads(json.dumps(SARIF_DOC))
+    doc["runs"][0]["results"].append(
+        {
+            "ruleId": "SQL_Injection", "level": "note",
+            "message": {"text": "Low-severity finding, out of scope unless included in the filter"},
+            "properties": {"severity": "Low"},
+            "locations": [{"physicalLocation": {"artifactLocation": {"uri": "app.py"}, "region": {"startLine": 25}}}],
+        }
+    )
+    return doc
+
+
 def _config(tmp_path: Path) -> RunConfig:
     return RunConfig(
         repo_path=tmp_path / "repo",
@@ -103,6 +117,48 @@ async def test_run_triage_tool_name_override(monkeypatch, tmp_path):
     state = await orchestrator.run_triage(config, report, tool_name="Custom Scanner")
 
     assert all(h.external_tool == "Custom Scanner" for h in state.hypotheses)
+
+
+async def test_run_triage_severity_filter_excludes_findings_before_validation(monkeypatch, tmp_path):
+    report = tmp_path / "report.sarif"
+    report.write_text(json.dumps(_mixed_severity_sarif_doc()))
+
+    validated_ids: list[str] = []
+
+    async def fake_validator(repo_path, model, hypothesis, log_path=None, touched_files=None, usage_sink=None):
+        validated_ids.append(hypothesis.id)
+        return ValidationResult(
+            hypothesis_id=hypothesis.id, verdict=Verdict.rejected, reachable=False, exploitable=False,
+            severity=Severity.low, evidence="e", rejection_reason="not reachable",
+        )
+
+    monkeypatch.setattr(orchestrator, "run_validator", fake_validator)
+    config = _config(tmp_path)
+
+    state = await orchestrator.run_triage(config, report, severity_filter=frozenset({Severity.high}))
+
+    # The Low-severity third finding is dropped before validation ever runs on it.
+    assert len(state.hypotheses) == 2
+    assert {h.id for h in state.hypotheses} == {"ext-1", "ext-2"}
+    assert set(validated_ids) == {"ext-1", "ext-2"}
+
+
+async def test_run_triage_severity_filter_all_keeps_everything(monkeypatch, tmp_path):
+    report = tmp_path / "report.sarif"
+    report.write_text(json.dumps(_mixed_severity_sarif_doc()))
+
+    async def fake_validator(repo_path, model, hypothesis, log_path=None, touched_files=None, usage_sink=None):
+        return ValidationResult(
+            hypothesis_id=hypothesis.id, verdict=Verdict.rejected, reachable=False, exploitable=False,
+            severity=Severity.low, evidence="e", rejection_reason="not reachable",
+        )
+
+    monkeypatch.setattr(orchestrator, "run_validator", fake_validator)
+    config = _config(tmp_path)
+
+    state = await orchestrator.run_triage(config, report, severity_filter=None)
+
+    assert len(state.hypotheses) == 3
 
 
 async def test_run_triage_with_no_findings_still_produces_a_report(tmp_path):

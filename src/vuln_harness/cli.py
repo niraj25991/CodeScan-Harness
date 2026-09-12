@@ -51,6 +51,29 @@ def _add_model_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--pr-draft-model", default=None, help="Override just the PR-drafting stage's model")
 
 
+def _severity_filter_type(value: str) -> frozenset[Severity] | None:
+    """argparse type for --severity: 'all' (or empty) means no filtering (None);
+    otherwise a comma-separated combination like 'critical,high'."""
+    value = value.strip()
+    if not value or value.lower() == "all":
+        return None
+    severities: set[Severity] = set()
+    for token in value.split(","):
+        token = token.strip()
+        if not token:
+            continue
+        try:
+            severities.add(Severity(token.lower()))
+        except ValueError:
+            raise argparse.ArgumentTypeError(
+                f"invalid severity {token!r}; choose 'all' or a comma-separated combination of "
+                f"{', '.join(s.value for s in Severity)} (e.g. 'critical,high')"
+            )
+    if not severities:
+        raise argparse.ArgumentTypeError("--severity requires at least one value, or 'all'")
+    return frozenset(severities)
+
+
 def _model_config_kwargs(args: argparse.Namespace) -> dict[str, str]:
     # Precedence per stage: an explicit --<stage>-model flag wins, then --model
     # (a uniform override for every stage), then the chosen --profile's default.
@@ -106,6 +129,11 @@ def build_parser() -> argparse.ArgumentParser:
     triage.add_argument("report", type=Path, help="Path to a SARIF (.sarif/.json) report")
     triage.add_argument(
         "--tool", default=None, help="Override the tool name shown in the report (default: read from the SARIF file)"
+    )
+    triage.add_argument(
+        "--severity", type=_severity_filter_type, default=None, metavar="SEVERITIES",
+        help="Which imported findings to triage, by the tool's OWN severity rating (before validation): "
+             "'all' (default) or a comma-separated combination, e.g. 'critical,high'.",
     )
     triage.add_argument(
         "--severity-threshold", choices=[s.value for s in Severity], default=Severity.low.value,
@@ -186,7 +214,7 @@ def _run_triage(args: argparse.Namespace) -> int:
         **_model_config_kwargs(args),
     )
 
-    asyncio.run(run_triage(config, report_path, tool_name=args.tool))
+    asyncio.run(run_triage(config, report_path, tool_name=args.tool, severity_filter=args.severity))
     return 0
 
 
