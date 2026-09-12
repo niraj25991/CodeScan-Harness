@@ -1,0 +1,108 @@
+# vuln-harness
+
+A 5-stage agentic pipeline that scans a local repository for vulnerabilities,
+validates each candidate independently, writes a fix, and opens a PR.
+
+```
+orchestrator (this CLI)
+  ├── Stage 1: Recon agent       → tech stack, entry points, sensitive areas
+  ├── Stage 2: Hypothesis agent  → candidate vulns per entry point (parallel)
+  ├── Stage 3: Validator agent   → confirms/rejects each hypothesis independently (parallel)
+  ├── Stage 4: Remediation agent → writes the fix, in an isolated git worktree
+  └── Stage 5: PR generator      → drafts PR text, then plain git/gh opens the PR
+```
+
+Each stage is a separate, stateless Claude Agent SDK call — the validator
+never sees the hypothesis agent's reasoning trace, only its claim, and
+re-derives everything from the actual code itself. This is deliberate: it
+keeps false positives down and keeps every stage's context small and
+on-task.
+
+## Setup
+
+Requires:
+- Python ≥3.10
+- Node.js (for the `claude` CLI, which `claude-agent-sdk` drives under the hood)
+- [`gh`](https://cli.github.com/) CLI, authenticated (`gh auth login`) — only needed for `--auto-pr`
+- Claude auth: either `claude login` once, or an `ANTHROPIC_API_KEY` env var
+
+```bash
+uv sync            # installs deps into .venv (Python 3.12 pinned via .python-version)
+uv run vuln-harness --help
+```
+
+If `claude` or `gh` aren't already on your PATH, this environment installed
+them user-locally:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"   # claude, gh, uv all live here
+claude --version   # should already be logged in if you use Claude Code elsewhere,
+                    # otherwise run: claude login
+gh auth status      # run `gh auth login` if not authenticated
+```
+
+## Usage
+
+```bash
+# Dry run (default): finds + validates + fixes vulnerabilities, commits each
+# fix to its own local branch/worktree under <repo>/.vuln-harness/, but
+# pushes nothing and opens no PRs. Inspect the diffs before trusting them.
+uv run vuln-harness /path/to/target-repo
+
+# Once you trust it: push branches and open real PRs for confirmed fixes.
+uv run vuln-harness /path/to/target-repo --auto-pr
+
+# Tune what gets escalated to a PR
+uv run vuln-harness /path/to/target-repo \
+  --severity-threshold high \
+  --max-hypotheses-per-entry-point 5 \
+  --concurrency 8 \
+  --base-branch main
+```
+
+Output for a run lands in `<repo>/.vuln-harness/runs/<timestamp>/`:
+- `recon.json`, `hypotheses.json`, `validations.json`, `fixes.json`, `prs.json` — structured state per stage
+- `logs/` — a transcript per agent call, for auditing *why* a verdict was reached
+- `report.md` — the human-readable summary
+
+## Safety notes
+
+- **Dry-run by default.** `--auto-pr` is required to push anything or open a
+  PR. Everything else happens in local git worktrees you can inspect and
+  discard.
+- **Read-only agents by default.** Recon, Hypothesis, and Validator only get
+  `Read`/`Grep`/`Glob` — they cannot modify your code. Only the Remediation
+  stage gets `Edit`/`Write`/`Bash`, and only inside its own disposable git
+  worktree.
+- **Sandboxed execution.** The Remediation agent's Bash access runs under the
+  Claude Agent SDK's OS-level sandbox (filesystem/network isolation), since
+  it's the one stage that both writes files and can run shell commands (e.g.
+  to run the target repo's existing test suite after a fix).
+- **PR mechanics are plain code, not an agent.** Branching, committing,
+  pushing, and calling `gh pr create` are deterministic Python — no agent is
+  ever handed raw `git push`/`gh` access. Only the PR title/body text is
+  LLM-drafted.
+- **Validation is static/LLM-reasoning, not a live exploit.** The validator
+  re-reads and re-traces the code path itself (not just the hypothesis
+  agent's claim) but does not spin up the target app or run a real exploit.
+  Treat "confirmed" as high-confidence, human-review-required — not proof.
+
+## Project layout
+
+```
+src/vuln_harness/
+  cli.py            # argparse entrypoint
+  orchestrator.py   # drives the 5 stages, concurrency, error handling
+  config.py         # RunConfig (thresholds, concurrency, model, flags)
+  models.py         # Pydantic schemas passed between stages
+  state.py          # incremental JSON persistence of a run
+  report.py         # renders final state to report.md
+  git_utils.py       # worktree/branch/commit/push/gh — deterministic, no agent involved
+  agents/
+    base.py          # shared run_structured_agent() wrapper around claude-agent-sdk
+    recon.py          # Stage 1
+    hypothesis.py      # Stage 2
+    validator.py        # Stage 3
+    remediation.py       # Stage 4
+    pr_generator.py       # Stage 5 (text drafting only)
+```

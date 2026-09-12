@@ -1,0 +1,27 @@
+[project]
+name = "vuln-harness"
+version = "0.1.0"
+description = "Multi-stage agentic pipeline that recons a codebase, hypothesizes vulnerabilities, validates them, writes fixes, and opens PRs."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "claude-agent-sdk>=0.2.0",
+    "pydantic>=2.6",
+    "rich>=13.7",
+]
+
+[project.scripts]
+vuln-harness = "vuln_harness.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12.5,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
