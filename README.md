@@ -124,8 +124,12 @@ account" form instead of login — pick a username/password once. Every visit
 after that is a normal login. Single admin user, no signup flow, no roles;
 see Persistence & auth below for exactly what that protects (and doesn't).
 
-**Projects** wrap a repo path (+ a default model profile) so you add a repo
-once instead of retyping its path per run. **Scans** are always launched
+**Projects** wrap either an existing local repo path or a git URL to clone
+(+ a default model profile), so you add a repo once instead of retyping its
+path per run. Cloning goes into vuln-harness's own storage
+(`~/.vuln-harness/repos/`) — the upstream repo is never touched, and it's a
+shallow (`--depth 1`) clone since scanning needs current code, not history.
+**Scans** are always launched
 from a project's page, and always show up in two places: that project's own
 scan list, and the global **Scans** page across every project. Starting a
 scan or triage navigates to that scan's page, which is the same live view as
@@ -143,6 +147,10 @@ from the same JSON files the CLI itself writes.
   the list of projects, and a scan index (status, timestamps, a cached
   summary for fast listing). Lives outside any scanned repo since it spans
   many of them.
+- **Clones**: `~/.vuln-harness/repos/` — where a project created from a git
+  URL actually lives on disk. A project's `repo_path` always points at a
+  real local directory either way; `git_url` is only set (and shown) for
+  ones that got there by cloning.
 - **Scan detail**: unchanged from before — full recon/hypotheses/
   validations/report.md/logs still live under
   `<project_repo>/.vuln-harness/runs/<scan_id>/`, written by the exact same
@@ -233,7 +241,7 @@ src/vuln_harness/
   report.py          # renders final state to report.md
   code_metrics.py    # Stage 0: cloc-style LOC-by-language counts — deterministic, no model
   usage.py           # aggregates per-call token/cost usage into a run-level summary
-  git_utils.py        # worktree/branch/commit/push/gh — deterministic, no agent involved
+  git_utils.py        # clone/worktree/branch/commit/push/gh — deterministic, no agent involved
   importers/
     sarif.py           # parses a SARIF report (Checkmarx, Semgrep, CodeQL, ...) -> Hypothesis list
   web/

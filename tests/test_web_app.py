@@ -91,6 +91,47 @@ def test_create_project_rejects_non_git_repo(tmp_path):
     assert resp.status_code == 400
 
 
+def test_create_project_rejects_neither_or_both_source_kinds(repo):
+    client = _signed_up_client()
+    assert client.post("/api/projects", json={"name": "x"}).status_code == 422
+    assert client.post("/api/projects", json={"name": "x", "repo_path": str(repo), "git_url": str(repo)}).status_code == 422
+
+
+def _make_real_git_repo(path: Path) -> Path:
+    import subprocess
+    path.mkdir(parents=True)
+    (path / "app.py").write_text("print('hi')\n")
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=path, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=path, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=path, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=path, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=path, check=True)
+    return path
+
+
+def test_create_project_clones_a_git_url(tmp_path):
+    source = _make_real_git_repo(tmp_path / "upstream")
+    client = _signed_up_client()
+
+    resp = client.post("/api/projects", json={"name": "cloned-service", "git_url": str(source)})
+    assert resp.status_code == 200, resp.text
+    project = resp.json()
+
+    assert project["git_url"] == str(source)
+    cloned_path = Path(project["repo_path"])
+    assert cloned_path != source
+    assert (cloned_path / ".git").exists()
+    assert (cloned_path / "app.py").read_text() == "print('hi')\n"
+    # The clone lives under the app's own home, not next to the source.
+    assert str(cloned_path).startswith(str(db.app_home()))
+
+
+def test_create_project_surfaces_a_clean_error_for_a_bad_git_url(tmp_path):
+    client = _signed_up_client()
+    resp = client.post("/api/projects", json={"name": "x", "git_url": str(tmp_path / "does-not-exist")})
+    assert resp.status_code == 400
+
+
 def test_create_project_rejects_duplicate_repo_path(repo):
     client = _signed_up_client()
     first = client.post("/api/projects", json={"name": "svc", "repo_path": str(repo)})

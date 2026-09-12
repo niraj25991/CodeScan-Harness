@@ -30,6 +30,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from .. import git_utils
 from ..config import MODEL_PROFILES, RunConfig
 from ..models import Severity
 from ..orchestrator import run_pipeline, run_triage
@@ -117,8 +118,9 @@ class LoginRequest(BaseModel):
 
 
 class CreateProjectRequest(BaseModel):
-    name: str
-    repo_path: str
+    name: str = ""
+    repo_path: str | None = Field(default=None, description="An existing local git repo")
+    git_url: str | None = Field(default=None, description="A remote to clone instead of using a local path")
     profile: str = "balanced"
 
 
@@ -245,13 +247,25 @@ def create_app() -> FastAPI:
 
     @api.post("/projects")
     def create_project(req: CreateProjectRequest) -> dict[str, Any]:
-        repo_path = _resolve_repo(req.repo_path)
         if req.profile not in MODEL_PROFILES:
             raise HTTPException(422, f"unknown profile {req.profile!r}")
+        if bool(req.repo_path) == bool(req.git_url):
+            raise HTTPException(422, "give exactly one of repo_path (existing local repo) or git_url (to clone)")
+
+        if req.repo_path:
+            repo_path = _resolve_repo(req.repo_path)
+            git_url = None
+        else:
+            try:
+                repo_path = git_utils.clone(req.git_url, db.app_home() / "repos", name_hint=req.name)
+            except git_utils.GitError as exc:
+                raise HTTPException(400, str(exc))
+            git_url = req.git_url
+
         with db.connect() as conn:
             if db.get_project_by_repo_path(conn, str(repo_path)) is not None:
                 raise HTTPException(409, f"a project already exists for {repo_path}")
-            project_id = db.create_project(conn, req.name.strip() or repo_path.name, str(repo_path), req.profile)
+            project_id = db.create_project(conn, req.name.strip() or repo_path.name, str(repo_path), req.profile, git_url)
             project = db.get_project(conn, project_id)
         return dict(project)
 

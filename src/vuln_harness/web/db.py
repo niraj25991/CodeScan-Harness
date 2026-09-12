@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS projects (
     name TEXT NOT NULL,
     repo_path TEXT NOT NULL UNIQUE,
     profile TEXT NOT NULL DEFAULT 'balanced',
+    git_url TEXT,
     created_at REAL NOT NULL
 );
 
@@ -81,6 +82,16 @@ def connect() -> Iterator[sqlite3.Connection]:
 def init_db() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
+        _migrate(conn)
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Lightweight forward-only migration for columns added after a table
+    already existed on disk -- CREATE TABLE IF NOT EXISTS is a no-op against
+    an already-created (older-schema) database."""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(projects)")}
+    if "git_url" not in columns:
+        conn.execute("ALTER TABLE projects ADD COLUMN git_url TEXT")
 
 
 # ---------- users ----------
@@ -103,10 +114,12 @@ def get_user_by_username(conn: sqlite3.Connection, username: str) -> sqlite3.Row
 
 # ---------- projects ----------
 
-def create_project(conn: sqlite3.Connection, name: str, repo_path: str, profile: str = "balanced") -> int:
+def create_project(
+    conn: sqlite3.Connection, name: str, repo_path: str, profile: str = "balanced", git_url: str | None = None
+) -> int:
     cur = conn.execute(
-        "INSERT INTO projects (name, repo_path, profile, created_at) VALUES (?, ?, ?, ?)",
-        (name, repo_path, profile, time.time()),
+        "INSERT INTO projects (name, repo_path, profile, git_url, created_at) VALUES (?, ?, ?, ?, ?)",
+        (name, repo_path, profile, git_url, time.time()),
     )
     return cur.lastrowid
 

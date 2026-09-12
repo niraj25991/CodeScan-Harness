@@ -8,6 +8,7 @@ plain, predictable code — not something an agent improvises per run.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from dataclasses import dataclass
@@ -28,6 +29,38 @@ def _run(args: list[str], cwd: Path) -> str:
 def slugify(text: str, max_len: int = 40) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
     return slug[:max_len].strip("-") or "vuln"
+
+
+def clone(git_url: str, dest_parent: Path, name_hint: str, timeout_s: int = 600) -> Path:
+    """Shallow-clones `git_url` into a fresh, non-colliding directory under
+    `dest_parent`, named from `name_hint` (falling back to the URL's last
+    path segment). Depth 1 is deliberate: we're scanning current code, not
+    history, and it's meaningfully faster for a first-time clone.
+
+    GIT_TERMINAL_PROMPT=0 makes an auth failure fail fast with an error
+    instead of hanging the request waiting for a username/password git
+    would otherwise prompt for interactively.
+    """
+    dest_parent.mkdir(parents=True, exist_ok=True)
+    base = name_hint.strip() or git_url.rstrip("/").rsplit("/", 1)[-1].removesuffix(".git")
+    slug = slugify(base, max_len=60)
+    dest = dest_parent / slug
+    n = 2
+    while dest.exists():
+        dest = dest_parent / f"{slug}-{n}"
+        n += 1
+
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    try:
+        proc = subprocess.run(
+            ["git", "clone", "--depth", "1", git_url, str(dest)],
+            capture_output=True, text=True, timeout=timeout_s, env=env,
+        )
+    except subprocess.TimeoutExpired:
+        raise GitError(f"cloning {git_url} timed out after {timeout_s}s")
+    if proc.returncode != 0:
+        raise GitError(f"git clone {git_url} failed:\n{proc.stderr.strip()}")
+    return dest
 
 
 def branch_name(hypothesis_id: str, title: str) -> str:

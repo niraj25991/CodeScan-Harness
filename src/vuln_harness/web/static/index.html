@@ -491,7 +491,7 @@ function projectsTable(projects){
   projects.forEach(p => {
     const tr = el('tr');
     tr.appendChild(el('td', null, p.name));
-    tr.appendChild(el('td','cell-path', p.repo_path));
+    tr.appendChild(el('td','cell-path', p.git_url ? `${p.repo_path} (cloned from ${p.git_url})` : p.repo_path));
     tr.appendChild(el('td', null, p.profile));
     tr.appendChild(el('td', null, String(p.scan_count)));
     tr.appendChild(el('td', null, fmtTime(p.last_scan_at)));
@@ -507,9 +507,21 @@ async function renderProjects(content){
   content.appendChild(pageHeader('Projects', 'Every repo you scan lives here.', actionBtn));
 
   const formPanel = el('div','card-panel'); formPanel.style.display = 'none'; formPanel.style.marginBottom = '20px';
+
+  let sourceKind = 'local';
+  const sourceToggle = el('div','mode-toggle'); sourceToggle.style.marginBottom = '14px';
+  const localBtn = el('button','active','Local folder'); localBtn.type = 'button';
+  const cloneBtn = el('button', null, 'Git URL'); cloneBtn.type = 'button';
+  sourceToggle.appendChild(localBtn); sourceToggle.appendChild(cloneBtn);
+  formPanel.appendChild(sourceToggle);
+
   const form = el('form');
-  const name = mkField('Name', 'text'); name.input.required = false; name.input.placeholder = 'defaults to the folder name';
-  const repoPath = mkField('Repository path', 'text'); repoPath.input.placeholder = '/path/to/repo';
+  const name = mkField('Name', 'text'); name.input.required = false; name.input.placeholder = 'defaults to the folder/repo name';
+  const repoPath = mkField('Repository path', 'text'); repoPath.input.placeholder = '/path/to/repo (already a git repo)';
+  const gitUrl = mkField('Git URL', 'text'); gitUrl.input.required = false; gitUrl.input.placeholder = 'https://github.com/org/repo.git';
+  gitUrl.field.style.display = 'none';
+  const cloneHint = el('div','model-preview', "Cloned into vuln-harness's own storage — the source repo itself isn't touched.");
+  cloneHint.style.display = 'none';
   const profileField = el('div','field');
   profileField.appendChild(el('label', null, 'Model profile'));
   const profileSelect = document.createElement('select');
@@ -517,22 +529,41 @@ async function renderProjects(content){
   profileField.appendChild(profileSelect);
   const err = el('div','error-msg'); err.style.display = 'none';
   const submitBtn = el('button','btn-primary','Create project'); submitBtn.type = 'submit';
-  form.appendChild(name.field); form.appendChild(repoPath.field); form.appendChild(profileField); form.appendChild(err); form.appendChild(submitBtn);
+  form.appendChild(name.field); form.appendChild(repoPath.field); form.appendChild(gitUrl.field);
+  form.appendChild(cloneHint); form.appendChild(profileField); form.appendChild(err); form.appendChild(submitBtn);
   formPanel.appendChild(form);
   content.appendChild(formPanel);
+
+  function setSourceKind(kind){
+    sourceKind = kind;
+    localBtn.classList.toggle('active', kind === 'local');
+    cloneBtn.classList.toggle('active', kind === 'clone');
+    repoPath.field.style.display = kind === 'local' ? '' : 'none';
+    gitUrl.field.style.display = kind === 'clone' ? '' : 'none';
+    cloneHint.style.display = kind === 'clone' ? '' : 'none';
+    repoPath.input.required = kind === 'local';
+    gitUrl.input.required = kind === 'clone';
+  }
+  localBtn.addEventListener('click', () => setSourceKind('local'));
+  cloneBtn.addEventListener('click', () => setSourceKind('clone'));
 
   actionBtn.addEventListener('click', () => { formPanel.style.display = formPanel.style.display === 'none' ? 'block' : 'none'; });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     err.style.display = 'none';
     submitBtn.disabled = true;
+    submitBtn.textContent = sourceKind === 'clone' ? 'Cloning…' : 'Creating…';
     try {
-      const project = await apiJson('/api/projects', { method:'POST', body: JSON.stringify({ name: name.input.value, repo_path: repoPath.input.value, profile: profileSelect.value }) });
+      const body = { name: name.input.value, profile: profileSelect.value };
+      if (sourceKind === 'local') body.repo_path = repoPath.input.value;
+      else body.git_url = gitUrl.input.value;
+      const project = await apiJson('/api/projects', { method:'POST', body: JSON.stringify(body) });
       navigate(`#/projects/${project.id}`);
     } catch (ex) {
       err.textContent = ex.message; err.style.display = 'block';
     } finally {
       submitBtn.disabled = false;
+      submitBtn.textContent = 'Create project';
     }
   });
 
@@ -546,7 +577,7 @@ async function renderProjects(content){
    ============================================================ */
 async function renderProjectDetail(content, projectId){
   const project = await apiJson(`/api/projects/${projectId}`);
-  content.appendChild(pageHeader(project.name, project.repo_path));
+  content.appendChild(pageHeader(project.name, project.git_url ? `${project.repo_path} (cloned from ${project.git_url})` : project.repo_path));
 
   const panel = el('div','card-panel');
   let mode = 'scan';
