@@ -14,23 +14,27 @@ HAIKU = "claude-haiku-4-5-20251001"
 # - hypothesis runs once per entry point (the widest fan-out in the pipeline)
 #   and is deliberately "cast a wide net" — the validator re-checks every
 #   claim from scratch anyway, so a cheap model here costs little precision.
+#   Haiku in every profile; the fan-out is exactly where a heavy model's
+#   cost adds up fastest for the least payoff.
 # - validator is the precision-critical stage: it decides confirmed/rejected,
 #   and a wrong call either ships a bogus automated PR or buries a real
-#   vulnerability. It never drops below sonnet, and defaults to opus.
+#   vulnerability. It never drops below sonnet — opus is reserved for
+#   "thorough" (deliberately opt-in extra rigor/cost), not the default.
 # - remediation writes the actual code diff that becomes the PR — quality
 #   matters, but it only runs once per *confirmed* finding, so it's the
-#   lowest-volume LLM stage; a stronger model here is cheap in aggregate.
+#   lowest-volume LLM stage. Never below sonnet either, for the same reason.
 # - pr_draft is pure text formatting from already-extracted structured data
 #   (title/body from the hypothesis+validation+fix) — no code reasoning, no
 #   tools. Haiku in every profile; a bigger model buys nothing here.
 # - recon sets the ceiling for everything downstream (a missed entry point
-#   is never hypothesized about at all), so it doesn't go below sonnet.
+#   is never hypothesized about at all) — the one stage "economy" trims
+#   that "balanced" doesn't, since it's a single call either way.
 MODEL_PROFILES: dict[str, dict[str, str]] = {
     "economy": {
         "recon": HAIKU, "hypothesis": HAIKU, "validator": SONNET, "remediation": SONNET, "pr_draft": HAIKU,
     },
     "balanced": {
-        "recon": SONNET, "hypothesis": HAIKU, "validator": OPUS, "remediation": SONNET, "pr_draft": HAIKU,
+        "recon": SONNET, "hypothesis": HAIKU, "validator": SONNET, "remediation": SONNET, "pr_draft": HAIKU,
     },
     "thorough": {
         "recon": OPUS, "hypothesis": SONNET, "validator": OPUS, "remediation": OPUS, "pr_draft": SONNET,

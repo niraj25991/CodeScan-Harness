@@ -69,7 +69,7 @@ reasoning that stage actually needs and how many times it runs per scan:
 |---|---|---|---|---|
 | recon | haiku | **sonnet** | opus | Runs once; sets the ceiling for everything downstream — a missed entry point never gets hypothesized about at all. |
 | hypothesis | haiku | **haiku** | sonnet | Runs once *per entry point* (the widest fan-out) and is deliberately "cast a wide net" — the validator independently re-checks every claim, so a cheap model here costs little precision. |
-| validator | sonnet | **opus** | opus | The precision-critical stage: it decides confirmed/rejected. A wrong call either ships a bogus automated PR or buries a real vulnerability — never drops below sonnet. |
+| validator | sonnet | **sonnet** | opus | The precision-critical stage: it decides confirmed/rejected. A wrong call either ships a bogus automated PR or buries a real vulnerability — never drops below sonnet; opus is opt-in extra rigor via `--profile thorough`, not the default. |
 | remediation | sonnet | **sonnet** | opus | Writes the actual code diff that becomes the PR, but only runs once per *confirmed* finding — the lowest-volume LLM stage, so a stronger model here is cheap in aggregate. |
 | pr_draft | haiku | **haiku** | sonnet | Pure text formatting from already-extracted structured data — no code reasoning, no tools. A bigger model buys nothing. |
 
